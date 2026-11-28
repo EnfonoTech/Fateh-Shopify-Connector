@@ -1168,6 +1168,17 @@ def _collect_eligible_items(store) -> list[str]:
 	if not store.item_filters:
 		return list(explicit_items)
 
+	# A row with enabled=0 is an explicit "do not sync" that wins over the store's filters. This is the
+	# same rule as is_item_eligible_for_store / _is_item_eligible_for_store_sql, and it is what keeps an
+	# item that was removed from Shopify from being pushed again by Sync All Items.
+	explicitly_disabled = set(
+		frappe.get_all(
+			"Item Shopify Store",
+			filters={"shopify_store": store.name, "enabled": 0},
+			pluck="parent",
+		)
+	)
+
 	# Build frappe filters from store's item_filters rows (one DB query per set of conditions)
 	frappe_filters = {"disabled": 0}
 	for filter_row in store.item_filters:
@@ -1189,7 +1200,7 @@ def _collect_eligible_items(store) -> list[str]:
 			frappe_filters[field] = ["is", "set"]
 
 	filter_items = set(frappe.get_all("Item", filters=frappe_filters, pluck="name"))
-	return list(explicit_items | filter_items)
+	return list(explicit_items | (filter_items - explicitly_disabled))
 
 
 def sync_items_to_store(store_name: str, initiating_user: str | None = None):

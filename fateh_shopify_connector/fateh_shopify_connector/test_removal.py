@@ -18,7 +18,7 @@ from unittest.mock import MagicMock, patch
 
 import frappe
 
-from fateh_shopify_connector.fateh_shopify_connector import removal
+from fateh_shopify_connector.fateh_shopify_connector import product, removal
 
 _MISSING = object()
 _saved_flags = _MISSING
@@ -235,6 +235,35 @@ class TestGetRemovableItems(unittest.TestCase):
 	def test_chunking(self):
 		self.assertEqual(list(removal._chunked(list(range(5)), 2)), [[0, 1], [2, 3], [4]])
 		self.assertEqual(list(removal._chunked([], 2)), [])
+
+
+class TestCollectEligibleItems(unittest.TestCase):
+	"""Sync All Items must honour a disabled Item Shopify Store row, like the per-item check does."""
+
+	def _collect(self, filters, explicit_enabled, explicit_disabled, filter_matches):
+		store = SimpleNamespace(name="s", item_filters=filters)
+
+		def get_all(doctype, filters=None, pluck=None, **kwargs):
+			if doctype == "Item Shopify Store":
+				return list(explicit_enabled if filters["enabled"] == 1 else explicit_disabled)
+			if doctype == "Item":
+				return list(filter_matches)
+			raise AssertionError(f"unexpected get_all({doctype})")
+
+		with patch.object(product.frappe, "get_all", side_effect=get_all):
+			return sorted(product._collect_eligible_items(store))
+
+	FILTER = (SimpleNamespace(erpnext_field="item_group", filter_type="Field Equals", field_value="X"),)
+
+	def test_a_disabled_row_beats_a_matching_filter(self):
+		result = self._collect(self.FILTER, ["A"], ["B"], ["B", "C"])
+		self.assertEqual(result, ["A", "C"])
+
+	def test_enabled_rows_are_kept_even_when_no_filter_matches_them(self):
+		self.assertEqual(self._collect(self.FILTER, ["A"], [], []), ["A"])
+
+	def test_without_filters_only_enabled_rows_count(self):
+		self.assertEqual(self._collect((), ["A"], ["B"], ["B", "C"]), ["A"])
 
 
 class TestRemoveOne(unittest.TestCase):
