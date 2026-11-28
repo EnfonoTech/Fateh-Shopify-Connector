@@ -259,6 +259,17 @@ frappe.ui.form.on("Shopify Store", {
 			}
 		}
 
+		// Remove products from Shopify (archive or delete). Works on any enabled, connected store.
+		if (!frm.is_new() && frm.doc.enabled) {
+			frm.add_custom_button(
+				__("Remove Items from Shopify"),
+				function () {
+					frm.trigger("open_remove_items_dialog");
+				},
+				__("Sync")
+			);
+		}
+
 		// Populate naming series options for Select fields
 		frm.trigger("set_naming_series_options");
 
@@ -532,6 +543,137 @@ frappe.ui.form.on("Shopify Store", {
 			frappe.realtime.off("shopify_item_sync_progress");
 			dialog.hide();
 		});
+	},
+
+	open_remove_items_dialog(frm) {
+		const API = "fateh_shopify_connector.fateh_shopify_connector.removal";
+		const store = frm.doc.name;
+		const canDelete = frappe.user.has_role("System Manager");
+
+		const dialog = new frappe.ui.Dialog({
+			title: __("Remove Items from Shopify"),
+			fields: [
+				{
+					fieldtype: "HTML",
+					fieldname: "intro",
+					options: `<p class="text-muted">${__(
+						"Affects every item that has a Shopify product linked to this store. That includes products that were only linked by SKU (Fetch Products & Map by SKU), not just products created by item sync."
+					)}</p>`,
+				},
+				{
+					fieldtype: "Select",
+					fieldname: "mode",
+					label: __("Action"),
+					options: canDelete ? ["Archive", "Delete"] : ["Archive"],
+					default: "Archive",
+					reqd: 1,
+					description: __(
+						"Archive keeps the product in Shopify so you can restore it there. Delete is permanent."
+					),
+					change() {
+						refresh_preview();
+					},
+				},
+				{
+					fieldtype: "Select",
+					fieldname: "scope",
+					label: __("Which items"),
+					options: ["All linked items", "Only items no longer eligible"],
+					default: "All linked items",
+					reqd: 1,
+					description: __(
+						"'No longer eligible' = item disabled, its Shopify Stores row disabled, or no longer matching the store's item filters."
+					),
+					change() {
+						refresh_preview();
+					},
+				},
+				{ fieldtype: "HTML", fieldname: "preview" },
+				{
+					fieldtype: "Data",
+					fieldname: "confirm_text",
+					label: __("Type the store name to confirm permanent deletion"),
+					depends_on: "eval:doc.mode == 'Delete'",
+					mandatory_depends_on: "eval:doc.mode == 'Delete'",
+				},
+			],
+			primary_action_label: __("Remove"),
+			primary_action(values) {
+				frappe.call({
+					method: `${API}.remove_items_from_store`,
+					args: {
+						store_name: store,
+						mode: values.mode,
+						scope: values.scope,
+						confirm_text: values.confirm_text || "",
+					},
+					freeze: true,
+					freeze_message: __("Queuing removal..."),
+					callback(r) {
+						if (r.exc) return;
+						dialog.hide();
+						if (!r.message) return;
+
+						frappe.show_alert({
+							message: __("{0} queued for {1} items. Progress is in the Fateh Shopify Log.", [
+								values.mode,
+								r.message,
+							]),
+							indicator: "blue",
+						});
+						frappe.realtime.off("shopify_item_remove_progress");
+						frappe.realtime.on("shopify_item_remove_progress", function (data) {
+							if (data.store !== store || data.status !== "done") return;
+							frappe.realtime.off("shopify_item_remove_progress");
+							frappe.show_alert({
+								message: __("{0} finished: {1} items, {2} errors", [
+									data.mode,
+									data.total,
+									data.errors,
+								]),
+								indicator: data.errors > 0 ? "orange" : "green",
+							});
+							frm.reload_doc();
+						});
+					},
+				});
+			},
+		});
+
+		let previewToken = 0;
+		function refresh_preview() {
+			const token = ++previewToken;
+			const values = dialog.get_values(true) || {};
+			const wrapper = dialog.fields_dict.preview.$wrapper;
+			wrapper.html(`<p class="text-muted">${__("Counting items...")}</p>`);
+
+			frappe.call({
+				method: `${API}.preview_store_removal`,
+				args: { store_name: store, scope: values.scope || "All linked items" },
+				callback(r) {
+					if (token !== previewToken || r.exc || !r.message) return;
+					const { count, sample } = r.message;
+					const deleting = values.mode === "Delete";
+					const sampleHtml = sample.length
+						? `<div class="text-muted small">${sample
+								.map((c) => frappe.utils.escape_html(c))
+								.join(", ")}${count > sample.length ? ", ..." : ""}</div>`
+						: "";
+					wrapper.html(`
+						<div class="alert ${deleting ? "alert-danger" : "alert-warning"}" style="margin-top:8px;">
+							<b>${__("{0} item(s) will be {1}", [
+								count,
+								deleting ? __("permanently deleted from Shopify") : __("archived in Shopify"),
+							])}</b>
+							${sampleHtml}
+						</div>
+					`);
+				},
+			});
+		}
+
+		dialog.show();
+		refresh_preview();
 	},
 
 	set_naming_series_options(frm) {

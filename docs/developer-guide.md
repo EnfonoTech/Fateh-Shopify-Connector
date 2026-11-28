@@ -181,6 +181,33 @@ Matches Shopify variant SKU to ERPNext `item_code`. Requires SKUs to be set on S
 **Option C — Manual per item:**
 Item → Shopify Stores table → add row with store + Enabled
 
+### Removing Items from Shopify
+
+Item sync never removes anything from Shopify. Disabling an item, unticking **Enabled** on its Shopify Stores row, or dropping a store filter only stops future syncing; the product stays in Shopify. To take products down, use one of:
+
+| Where | Action |
+|-------|--------|
+| Shopify Store → Sync → **Remove Items from Shopify** | Bulk, runs as a background job. A dialog shows how many items it will touch before you confirm. |
+| Item → Shopify → **Remove from Shopify** | One item, in every store it is linked to. Runs immediately and shows a result per store. |
+
+**Action**
+- **Archive** (default): sets the Shopify product status to `archived`. The product, its history and the stored Shopify IDs stay, and you can restore it in Shopify admin.
+- **Delete**: permanently deletes the Shopify product and clears the stored product, variant and inventory IDs and the sync hashes. Needs the **System Manager** role, and on the store form you must type the store name to confirm.
+
+**Which items** (store form)
+- **All linked items**: every item that has a Shopify product ID for this store.
+- **Only items no longer eligible**: linked items that item sync would no longer push: the item is disabled, its Shopify Stores row is disabled, or it no longer matches the store's item filters.
+
+**What happens to the item**
+- Its Shopify Stores row is set to **Enabled = 0**. A disabled row makes the item explicitly ineligible for that store, so **Sync All Items** will not push it again even if the store's filters still match. To publish it again, tick **Enabled** on the row.
+- A product that was archived stays archived in Shopify after you re-enable the row (item sync does not change a product's status). Restore it in Shopify admin.
+- If the product no longer exists in Shopify, the stored link is cleared and syncing stops.
+- Every item writes a **Fateh Shopify Log** entry (method `remove_item_from_store`), and a bulk run writes a summary entry. A failure on one item is logged and does not stop the rest. The browser shows a toast when the job finishes (`shopify_item_remove_progress` realtime event).
+
+> **Check before running on a live store.** The product link is also written by **Fetch Products & Map by SKU**, so products that existed in Shopify before this connector and were only matched by SKU are included in "All linked items". Use the preview count and sample, prefer Archive, and use "Only items no longer eligible" when you only want to clean up what you stopped syncing.
+
+Permissions: the user needs write access to the Shopify Store (and to the Item for the item-level action). Both whitelisted entry points are POST-only.
+
 ## Inventory Sync
 
 - Uses Shopify GraphQL `inventorySetQuantities` mutation (batched, 250 items/call)

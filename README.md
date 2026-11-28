@@ -18,6 +18,9 @@ Listens to Shopify fulfillment webhooks and automatically creates Delivery Notes
 ### Product and Inventory Push
 Sync items from ERPNext to Shopify with configurable field mapping (standard fields and metafields). Push stock levels from ERPNext warehouses to Shopify locations with multi-location support.
 
+### Remove Products from Shopify
+Archive (reversible, default) or permanently delete the products you pushed, per item or in bulk from the Shopify Store form. Removed items stop syncing, so they are not pushed again. Delete needs the System Manager role and a typed confirmation.
+
 ### Configurable Tax Handling
 - "On Net Total" approach for clean, efficient tax calculation
 - Automatic zero-rated item detection with item tax template overrides

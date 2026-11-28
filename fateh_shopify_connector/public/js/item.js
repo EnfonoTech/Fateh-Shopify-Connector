@@ -101,5 +101,89 @@ frappe.ui.form.on("Item", {
 				);
 			},
 		});
+
+		// Archive or delete this item's product(s) in Shopify (only when a product is linked)
+		frappe.call({
+			method: "frappe.client.get_count",
+			args: {
+				doctype: "Item Shopify Store",
+				filters: {
+					parent: frm.doc.name,
+					shopify_product_id: ["!=", ""],
+				},
+			},
+			callback(r) {
+				if (!r.message) return;
+
+				frm.add_custom_button(
+					__("Remove from Shopify"),
+					function () {
+						const canDelete = frappe.user.has_role("System Manager");
+						const dialog = new frappe.ui.Dialog({
+							title: __("Remove {0} from Shopify", [frm.doc.name]),
+							fields: [
+								{
+									fieldtype: "Select",
+									fieldname: "mode",
+									label: __("Action"),
+									options: canDelete ? ["Archive", "Delete"] : ["Archive"],
+									default: "Archive",
+									reqd: 1,
+									description: __(
+										"Archive keeps the product in Shopify so you can restore it there. Delete is permanent. Either way this item stops syncing to the store."
+									),
+								},
+							],
+							primary_action_label: __("Remove"),
+							primary_action(values) {
+								frappe.call({
+									method: "fateh_shopify_connector.fateh_shopify_connector.removal.manual_remove_item_from_shopify",
+									args: { item_code: frm.doc.name, mode: values.mode },
+									freeze: true,
+									freeze_message: __("Removing from Shopify..."),
+									callback(r) {
+										if (r.exc) return;
+										dialog.hide();
+
+										const results = r.message || [];
+										if (!results.length) {
+											frappe.msgprint(__("No linked Shopify product found for this item."));
+											return;
+										}
+
+										const rows = results.map((res) => {
+											const color = res.status === "Success" ? "green" : "red";
+											return `<tr>
+												<td>${frappe.utils.escape_html(res.store)}</td>
+												<td><span class="indicator ${color}">${frappe.utils.escape_html(res.status)}</span></td>
+												<td>${frappe.utils.escape_html(res.message || "")}</td>
+											</tr>`;
+										}).join("");
+
+										frappe.msgprint({
+											title: __("Remove from Shopify"),
+											message: `
+												<table class="table table-bordered" style="margin-top:8px;">
+													<thead><tr>
+														<th>${__("Store")}</th>
+														<th>${__("Status")}</th>
+														<th>${__("Detail")}</th>
+													</tr></thead>
+													<tbody>${rows}</tbody>
+												</table>
+											`,
+											indicator: results.some((res) => res.status === "Error") ? "red" : "green",
+										});
+										frm.reload_doc();
+									},
+								});
+							},
+						});
+						dialog.show();
+					},
+					__("Shopify")
+				);
+			},
+		});
 	},
 });
