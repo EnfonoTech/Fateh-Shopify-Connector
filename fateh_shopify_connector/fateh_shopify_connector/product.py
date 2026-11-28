@@ -17,6 +17,7 @@ from fateh_shopify_connector.fateh_shopify_connector.inventory import sync_items
 from fateh_shopify_connector.fateh_shopify_connector.inventory_graphql import execute_graphql
 from fateh_shopify_connector.fateh_shopify_connector.item_selection import (
 	collect_eligible_items,
+	filter_items_by_scope,
 	is_item_selected,
 )
 from fateh_shopify_connector.fateh_shopify_connector.utils import (
@@ -1282,11 +1283,12 @@ def _collect_eligible_items(store) -> list[str]:
 	return collect_eligible_items(store)
 
 
-def sync_items_to_store(store_name: str, initiating_user: str | None = None):
+def sync_items_to_store(store_name: str, initiating_user: str | None = None, run_scope: dict | None = None):
 	"""
 	Collect eligible items via DB query and enqueue a single orchestrator job.
 
-	Called from manual "Sync All Items" button.
+	Called from manual "Sync All Items" button. ``run_scope`` (brands / item groups chosen in the dialog)
+	limits this one run to eligible items that also match it; the store's saved selection is unchanged.
 	"""
 	logger = get_logger()
 	store: ShopifyStore = frappe.get_doc("Shopify Store", store_name)
@@ -1294,7 +1296,7 @@ def sync_items_to_store(store_name: str, initiating_user: str | None = None):
 	if not store.enabled or not store.enable_item_sync:
 		frappe.throw(_("Item sync is not enabled for this store"))
 
-	items_to_sync = _collect_eligible_items(store)
+	items_to_sync = filter_items_by_scope(_collect_eligible_items(store), run_scope)
 
 	if not items_to_sync:
 		frappe.msgprint(_("No items to sync for this store. Check Item Eligibility Filters."))

@@ -28,12 +28,16 @@ Brands, Item Groups, Item Filters and the company option are *selectors*. "Only 
 with no selector the automatic selection is empty, so ticking it alone does not select every stock item.
 """
 
+import json
 from urllib.parse import quote
 
 import frappe
 from frappe.utils import cint, cstr
 
 PREVIEW_ROWS = 25
+
+# Keep `in` lists well under Frappe's query-size cap
+_CHUNK = 1000
 
 
 def _csv(value: str | None) -> list[str]:
@@ -66,6 +70,78 @@ def expand_item_groups(groups: list[str], include_children: bool) -> list[str]:
 			)
 		)
 	return sorted(expanded)
+
+
+def _as_list(value) -> list[str]:
+	"""A list of non-empty strings from a list, a JSON string, a comma-separated string or row dicts."""
+	if value in (None, ""):
+		return []
+	if isinstance(value, str):
+		try:
+			value = json.loads(value)
+		except ValueError:
+			value = value.split(",")
+	if isinstance(value, str):
+		value = [value]
+
+	result: list[str] = []
+	for entry in value or []:
+		if isinstance(entry, dict):
+			entry = entry.get("brand") or entry.get("item_group") or entry.get("name")
+		entry = cstr(entry).strip()
+		if entry and entry not in result:
+			result.append(entry)
+	return result
+
+
+def make_run_scope(brands=None, item_groups=None, include_children=1) -> dict:
+	"""
+	A one-off limit for a single run (Sync All Items, Remove Items from Shopify), chosen in the dialog
+	instead of changing the store's saved selection. Accepts lists or JSON strings from the browser.
+	"""
+	return {
+		"brands": _as_list(brands),
+		"item_groups": _as_list(item_groups),
+		"include_children": bool(cint(include_children)),
+	}
+
+
+def has_run_scope(run_scope: dict | None) -> bool:
+	return bool(run_scope and (run_scope.get("brands") or run_scope.get("item_groups")))
+
+
+def describe_run_scope(run_scope: dict | None) -> list[str]:
+	if not has_run_scope(run_scope):
+		return []
+	lines = []
+	if run_scope["brands"]:
+		lines.append("This run only, Brand is one of: " + ", ".join(run_scope["brands"]))
+	if run_scope["item_groups"]:
+		suffix = " (and their sub-groups)" if run_scope.get("include_children") else ""
+		lines.append("This run only, Item Group is one of: " + ", ".join(run_scope["item_groups"]) + suffix)
+	return lines
+
+
+def filter_items_by_scope(item_codes: list[str], run_scope: dict | None) -> list[str]:
+	"""
+	Keep only the item codes that also match the run scope (brand and item group, both when both are set).
+	No scope returns the codes unchanged. Order is preserved.
+	"""
+	if not has_run_scope(run_scope) or not item_codes:
+		return list(item_codes)
+
+	extra: list = []
+	if run_scope["brands"]:
+		extra.append(["Item", "brand", "in", run_scope["brands"]])
+	if run_scope["item_groups"]:
+		groups = expand_item_groups(run_scope["item_groups"], run_scope.get("include_children"))
+		extra.append(["Item", "item_group", "in", groups])
+
+	keep: set[str] = set()
+	for start in range(0, len(item_codes), _CHUNK):
+		chunk = item_codes[start : start + _CHUNK]
+		keep.update(frappe.get_all("Item", filters=[["Item", "name", "in", chunk], *extra], pluck="name"))
+	return [code for code in item_codes if code in keep]
 
 
 def describe_selection(store) -> list[str]:
@@ -215,18 +291,28 @@ def _linked_products(store_name: str) -> dict[str, str]:
 
 
 @frappe.whitelist()
-def preview_eligible_items(store_name: str, limit: int = PREVIEW_ROWS) -> dict:
+def preview_eligible_items(
+	store_name: str,
+	limit: int = PREVIEW_ROWS,
+	brands=None,
+	item_groups=None,
+	include_item_group_children=1,
+) -> dict:
 	"""
 	What Sync All Items would push for this store, without pushing anything: the counts, the selection
 	criteria in force and a list of items. Each listed item has its ERPNext item code and name and, when it
 	is already pushed, a link to its product in the Shopify admin. Items already in Shopify are listed first
 	(they will be updated); the rest will be created.
+
+	``brands`` / ``item_groups`` limit this one run further (the Sync All Items dialog); the counts and the
+	list then show exactly what that run would push.
 	"""
 	frappe.has_permission("Shopify Store", "read", store_name, throw=True)
 	store = frappe.get_doc("Shopify Store", store_name)
 	limit = max(1, min(cint(limit) or PREVIEW_ROWS, 200))
+	run_scope = make_run_scope(brands, item_groups, include_item_group_children)
 
-	eligible = collect_eligible_items(store)
+	eligible = filter_items_by_scope(collect_eligible_items(store), run_scope)
 	linked = _linked_products(store.name)
 	linked_count = sum(1 for code in eligible if code in linked)
 	explicit_count = frappe.db.count("Item Shopify Store", {"shopify_store": store.name, "enabled": 1})
@@ -257,7 +343,8 @@ def preview_eligible_items(store_name: str, limit: int = PREVIEW_ROWS) -> dict:
 		"explicit_rows": explicit_count,
 		"items": items,
 		"shown": len(items),
-		"criteria": describe_selection(store),
+		"criteria": describe_selection(store) + describe_run_scope(run_scope),
+		"run_scope_active": has_run_scope(run_scope),
 		"has_selector": has_selection_criteria(store),
 		"only_stock_without_selector": bool(store.get("only_stock_items"))
 		and not has_selection_criteria(store),

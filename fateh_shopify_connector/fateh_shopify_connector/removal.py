@@ -28,6 +28,11 @@ from fateh_shopify_connector.fateh_shopify_connector.connection import (
 	DEFAULT_API_VERSION,
 	get_access_token,
 )
+from fateh_shopify_connector.fateh_shopify_connector.item_selection import (
+	describe_run_scope,
+	filter_items_by_scope,
+	make_run_scope,
+)
 from fateh_shopify_connector.fateh_shopify_connector.product import (
 	_collect_eligible_items,
 	_init_shopify_api_versions,
@@ -129,26 +134,34 @@ def _get_linked_rows(store_name: str | None = None, item_codes: list[str] | None
 	return [dict(r) for r in rows]
 
 
-def get_removable_items(store_name: str, scope: str = SCOPE_ALL) -> list[dict]:
+def get_removable_items(store_name: str, scope: str = SCOPE_ALL, run_scope: dict | None = None) -> list[dict]:
 	"""
 	Rows to remove for a store.
 
 	``All linked items``: every item that has a Shopify product ID for this store.
 	``Only items no longer eligible``: linked items that item sync would no longer push, i.e. the item
 	is disabled, its row is disabled, or it no longer matches the store's eligibility filters.
+
+	``run_scope`` (brands / item groups chosen in the dialog) then keeps only the items that also match it.
 	"""
 	rows = _get_linked_rows(store_name)
-	if scope != SCOPE_NOT_ELIGIBLE or not rows:
-		return rows
 
-	store = frappe.get_doc("Shopify Store", store_name)
-	eligible = set(_collect_eligible_items(store))
+	if scope == SCOPE_NOT_ELIGIBLE and rows:
+		store = frappe.get_doc("Shopify Store", store_name)
+		eligible = set(_collect_eligible_items(store))
 
-	disabled: set[str] = set()
-	for chunk in _chunked(sorted({r["parent"] for r in rows})):
-		disabled.update(frappe.get_all("Item", filters={"name": ["in", chunk], "disabled": 1}, pluck="name"))
+		disabled: set[str] = set()
+		for chunk in _chunked(sorted({r["parent"] for r in rows})):
+			disabled.update(
+				frappe.get_all("Item", filters={"name": ["in", chunk], "disabled": 1}, pluck="name")
+			)
 
-	return [r for r in rows if r["parent"] not in eligible or r["parent"] in disabled]
+		rows = [r for r in rows if r["parent"] not in eligible or r["parent"] in disabled]
+
+	if rows:
+		keep = set(filter_items_by_scope(sorted({r["parent"] for r in rows}), run_scope))
+		rows = [r for r in rows if r["parent"] in keep]
+	return rows
 
 
 # ---------------------------------------------------------------------------
@@ -253,12 +266,26 @@ def _remove_one(row, store, mode: str, commit: bool = False) -> dict:
 
 
 @frappe.whitelist()
-def preview_store_removal(store_name: str, scope: str = SCOPE_ALL) -> dict:
-	"""How many items a removal would touch, plus a few item codes, for the confirmation dialog."""
+def preview_store_removal(
+	store_name: str,
+	scope: str = SCOPE_ALL,
+	brands=None,
+	item_groups=None,
+	include_item_group_children=1,
+) -> dict:
+	"""
+	How many items a removal would touch, plus a few item codes, for the confirmation dialog.
+	``brands`` / ``item_groups`` limit the run further, exactly as they will when it is queued.
+	"""
 	_check_scope(scope)
 	_check_permission(store_name, MODE_ARCHIVE)
-	rows = get_removable_items(store_name, scope)
-	return {"count": len(rows), "sample": [r["parent"] for r in rows[:10]]}
+	run_scope = make_run_scope(brands, item_groups, include_item_group_children)
+	rows = get_removable_items(store_name, scope, run_scope)
+	return {
+		"count": len(rows),
+		"sample": [r["parent"] for r in rows[:10]],
+		"limits": describe_run_scope(run_scope),
+	}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -267,11 +294,15 @@ def remove_items_from_store(
 	mode: str = MODE_ARCHIVE,
 	scope: str = SCOPE_ALL,
 	confirm_text: str | None = None,
+	brands=None,
+	item_groups=None,
+	include_item_group_children=1,
 ) -> int:
 	"""
 	Queue a background job that archives or deletes this store's linked products in Shopify.
 
 	``Delete`` needs the System Manager role and ``confirm_text`` equal to the store name.
+	``brands`` / ``item_groups`` limit the run to items with one of those brands / in one of those groups.
 	Returns the number of items queued.
 	"""
 	_check_mode(mode)
@@ -282,7 +313,8 @@ def remove_items_from_store(
 	if mode == MODE_DELETE and cstr(confirm_text).strip() != store.name:
 		frappe.throw(_("Type the store name {0} to confirm permanent deletion").format(store.name))
 
-	rows = get_removable_items(store.name, scope)
+	run_scope = make_run_scope(brands, item_groups, include_item_group_children)
+	rows = get_removable_items(store.name, scope, run_scope)
 	if not rows:
 		frappe.msgprint(_("No linked items to remove for this store."))
 		return 0

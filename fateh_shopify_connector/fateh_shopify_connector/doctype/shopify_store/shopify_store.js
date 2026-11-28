@@ -1,6 +1,55 @@
 // Copyright (c) 2024, siva@enfono.com and contributors
 // For license information, please see license.txt
 
+// Brand / Item Group limits for a single run (Sync All Items, Remove Items from Shopify).
+// They narrow the store's saved selection for this run only and are never saved.
+function shopify_scope_fields(on_change) {
+	return [
+		{
+			fieldtype: "Table",
+			fieldname: "scope_brands",
+			label: __("Only these brands (optional)"),
+			cannot_add_rows: false,
+			in_place_edit: true,
+			data: [],
+			get_data: () => [],
+			fields: [
+				{ fieldtype: "Link", fieldname: "brand", options: "Brand", in_list_view: 1, label: __("Brand") },
+			],
+		},
+		{
+			fieldtype: "Table",
+			fieldname: "scope_item_groups",
+			label: __("Only these item groups (optional)"),
+			cannot_add_rows: false,
+			in_place_edit: true,
+			data: [],
+			get_data: () => [],
+			fields: [
+				{
+					fieldtype: "Link",
+					fieldname: "item_group",
+					options: "Item Group",
+					in_list_view: 1,
+					label: __("Item Group"),
+				},
+			],
+		},
+		{ fieldtype: "Check", fieldname: "scope_include_children", label: __("Include sub-groups"), default: 1, change: on_change },
+		{ fieldtype: "Button", fieldname: "scope_refresh", label: __("Count items"), click: on_change },
+	];
+}
+
+function shopify_scope_from(values) {
+	const pick = (rows, key) =>
+		(rows || []).map((r) => (r[key] || "").trim()).filter((v, i, a) => v && a.indexOf(v) === i);
+	return {
+		brands: pick(values.scope_brands, "brand"),
+		item_groups: pick(values.scope_item_groups, "item_group"),
+		include_children: values.scope_include_children ? 1 : 0,
+	};
+}
+
 frappe.ui.form.on("Shopify Store", {
 	refresh(frm) {
 		frm.trigger("show_oauth_status");
@@ -198,14 +247,7 @@ frappe.ui.form.on("Shopify Store", {
 				frm.add_custom_button(
 					__("Sync All Items"),
 					function () {
-						frappe.confirm(
-							__(
-								"This will sync all eligible items to Shopify. Progress will be shown in real time. Continue?"
-							),
-							function () {
-								frm.trigger("start_item_sync");
-							}
-						);
+						frm.trigger("open_sync_items_dialog");
 					},
 					__("Sync")
 				);
@@ -461,7 +503,62 @@ frappe.ui.form.on("Shopify Store", {
 		}
 	},
 
-	start_item_sync(frm) {
+	open_sync_items_dialog(frm) {
+		const API = "fateh_shopify_connector.fateh_shopify_connector.item_selection";
+
+		const refresh_preview = () => {
+			const scope = shopify_scope_from(dialog.get_values(true) || {});
+			const wrapper = dialog.fields_dict.preview.$wrapper;
+			wrapper.html(`<p class="text-muted">${__("Counting items...")}</p>`);
+			frappe.call({
+				method: `${API}.preview_eligible_items`,
+				args: {
+					store_name: frm.doc.name,
+					limit: 1,
+					brands: scope.brands,
+					item_groups: scope.item_groups,
+					include_item_group_children: scope.include_children,
+				},
+				callback(r) {
+					if (r.exc || !r.message) return;
+					const d = r.message;
+					const limits = d.criteria.filter((c) => c.startsWith("This run only"));
+					wrapper.html(`
+						<div class="alert ${d.count > 500 ? "alert-danger" : "alert-info"}" style="margin-top:8px;">
+							<b>${__("{0} item(s) will be synced", [d.count])}</b>:
+							${__("{0} already in Shopify (updated), {1} new (created)", [d.linked_count, d.new_count])}
+							${limits.length ? "<br>" + limits.map((c) => frappe.utils.escape_html(c)).join("<br>") : ""}
+						</div>
+					`);
+				},
+			});
+		};
+
+		const dialog = new frappe.ui.Dialog({
+			title: __("Sync All Items"),
+			size: "large",
+			fields: [
+				{
+					fieldtype: "HTML",
+					fieldname: "intro",
+					options: `<p class="text-muted">${__(
+						"Syncs the items the store's saved selection picks. To push only some of them this time, limit the run by brand and/or item group. Everything you set must match. The saved selection is not changed."
+					)}</p>`,
+				},
+				...shopify_scope_fields(refresh_preview),
+				{ fieldtype: "HTML", fieldname: "preview" },
+			],
+			primary_action_label: __("Start sync"),
+			primary_action(values) {
+				dialog.hide();
+				frm.events.start_item_sync(frm, shopify_scope_from(values));
+			},
+		});
+		dialog.show();
+		refresh_preview();
+	},
+
+	start_item_sync(frm, scope) {
 		// Build the progress dialog
 		let dialog = new frappe.ui.Dialog({
 			title: __("Syncing Items to Shopify"),
@@ -542,6 +639,13 @@ frappe.ui.form.on("Shopify Store", {
 		frm.call({
 			method: "sync_all_items",
 			doc: frm.doc,
+			args: scope
+				? {
+						brands: scope.brands,
+						item_groups: scope.item_groups,
+						include_item_group_children: scope.include_children,
+				  }
+				: {},
 			freeze: false,
 			callback: function(r) {
 				if (r.message === 0 || r.message === undefined) {
@@ -678,6 +782,7 @@ frappe.ui.form.on("Shopify Store", {
 						refresh_preview();
 					},
 				},
+				...shopify_scope_fields(() => refresh_preview()),
 				{ fieldtype: "HTML", fieldname: "preview" },
 				{
 					fieldtype: "Data",
@@ -696,6 +801,9 @@ frappe.ui.form.on("Shopify Store", {
 						mode: values.mode,
 						scope: values.scope,
 						confirm_text: values.confirm_text || "",
+						brands: shopify_scope_from(values).brands,
+						item_groups: shopify_scope_from(values).item_groups,
+						include_item_group_children: shopify_scope_from(values).include_children,
 					},
 					freeze: true,
 					freeze_message: __("Queuing removal..."),
@@ -739,10 +847,17 @@ frappe.ui.form.on("Shopify Store", {
 
 			frappe.call({
 				method: `${API}.preview_store_removal`,
-				args: { store_name: store, scope: values.scope || "All linked items" },
+				args: {
+					store_name: store,
+					scope: values.scope || "All linked items",
+					brands: shopify_scope_from(values).brands,
+					item_groups: shopify_scope_from(values).item_groups,
+					include_item_group_children: shopify_scope_from(values).include_children,
+				},
 				callback(r) {
 					if (token !== previewToken || r.exc || !r.message) return;
-					const { count, sample } = r.message;
+					const { count, sample, limits } = r.message;
+					const limitsHtml = (limits || []).map((c) => `<div>${frappe.utils.escape_html(c)}</div>`).join("");
 					const deleting = values.mode === "Delete";
 					const sampleHtml = sample.length
 						? `<div class="text-muted small">${sample
@@ -755,6 +870,7 @@ frappe.ui.form.on("Shopify Store", {
 								count,
 								deleting ? __("permanently deleted from Shopify") : __("archived in Shopify"),
 							])}</b>
+							${limitsHtml}
 							${sampleHtml}
 						</div>
 					`);

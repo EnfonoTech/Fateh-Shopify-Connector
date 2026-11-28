@@ -338,17 +338,24 @@ class ShopifyStore(Document):
 		)
 
 	@frappe.whitelist()
-	def sync_all_items(self):
-		"""Manual trigger to sync all eligible items to this Shopify store."""
+	def sync_all_items(self, brands=None, item_groups=None, include_item_group_children=1):
+		"""
+		Manual trigger to sync all eligible items to this Shopify store.
+
+		``brands`` / ``item_groups`` limit this one run (chosen in the Sync All Items dialog) to eligible
+		items that also have one of those brands / are in one of those groups. The saved selection is unchanged.
+		"""
 		if not self.enabled:
 			frappe.throw(_("Store is not enabled"))
 
 		if not self.enable_item_sync:
 			frappe.throw(_("Item sync is not enabled for this store"))
 
+		from fateh_shopify_connector.fateh_shopify_connector.item_selection import make_run_scope
 		from fateh_shopify_connector.fateh_shopify_connector.product import sync_items_to_store
 
-		count = sync_items_to_store(self.name, initiating_user=frappe.session.user)
+		run_scope = make_run_scope(brands, item_groups, include_item_group_children)
+		count = sync_items_to_store(self.name, initiating_user=frappe.session.user, run_scope=run_scope)
 		return count or 0
 
 	@frappe.whitelist()

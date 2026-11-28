@@ -146,6 +146,10 @@ One implementation (`item_selection.py`) serves Sync All Items, **Sync to Shopif
 | Manual per item | Item form → Shopify → **Sync to Shopify** |
 | Manual bulk | Shopify Store → Sync → **Sync All Items** |
 
+### Sync All Items — limit one run by brand and item group
+
+**Sync → Sync All Items** opens a dialog before it starts. By default it syncs everything the store's saved selection picks. To push only some of those items this time, add **brands** and/or **item groups** (and tick **Include sub-groups** if wanted). The run then covers only eligible items that also match them; when you set both, an item must match both. The store's saved selection is **not** changed, and the dialog counts the items live (already in Shopify = updated, new = created) before you start.
+
 ### Sync All Items — Real-Time Progress
 
 **Sync All Items** enqueues a single orchestrator job (`_sync_all_items_orchestrator`) that:
@@ -228,6 +232,8 @@ Item sync never removes anything from Shopify. Disabling an item, unticking **En
 - **Archive** (default): sets the Shopify product status to `archived`. The product, its history and the stored Shopify IDs stay, and you can restore it in Shopify admin.
 - **Delete**: permanently deletes the Shopify product and clears the stored product, variant and inventory IDs and the sync hashes. Needs the **System Manager** role, and on the store form you must type the store name to confirm.
 
+**Limit one run by brand and item group.** The **Remove Items from Shopify** dialog has the same *Only these brands* and *Only these item groups* tables (plus **Include sub-groups**). They narrow the removal for this run only, applied on top of **Which items**, and the preview count shows exactly what will be removed. Everything you set must match.
+
 **Which items** (store form)
 - **All linked items**: every item that has a Shopify product ID for this store.
 - **Only items no longer eligible**: linked items that item sync would no longer push: the item is disabled, its Shopify Stores row is disabled, or it no longer matches the store's item filters.
@@ -247,6 +253,8 @@ Permissions: the user needs write access to the Shopify Store (and to the Item f
 - Uses Shopify GraphQL `inventorySetQuantities` mutation (batched, 250 items/call)
 - Reads from ERPNext `Bin` (warehouse stock)
 - Requires Warehouse Mapping: Shopify Store → Warehouse Mapping → map each Shopify location to an ERPNext warehouse
+- **Stock at only some locations works without errors.** Shopify only accepts a quantity at a location where the inventory item is *stocked*, and a new product is stocked at one location only. When Shopify answers `ITEM_NOT_STOCKED_AT_LOCATION` the connector now handles it: a location with **no stock to send (0)** is skipped without an error; a location **with stock** is first stocked (`inventoryActivate`) and the quantity is then sent. An item that has stock in just one mapped warehouse therefore shows that stock at that location and nothing else fails.
+- Map each ERPNext warehouse to **one** Shopify location. If two locations map to the same warehouse, that warehouse's full stock is sent to both and Shopify's total is double.
 - Trigger: Shopify Store → Sync → **Sync Inventory**, or automatic via scheduler if `Enable Inventory Sync` is on
 
 ## Order Sync: Shopify → ERPNext

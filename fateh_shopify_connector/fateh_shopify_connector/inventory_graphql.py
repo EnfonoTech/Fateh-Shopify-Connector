@@ -229,12 +229,67 @@ def execute_graphql(query: str, variables: dict[str, Any]) -> dict:
 	return result
 
 
+INVENTORY_ACTIVATE_MUTATION = """
+mutation inventoryActivate($inventoryItemId: ID!, $locationId: ID!) {
+  inventoryActivate(inventoryItemId: $inventoryItemId, locationId: $locationId) {
+    inventoryLevel { id }
+    userErrors {
+      field
+      message
+    }
+  }
+}
+"""
+
+# Shopify's code when a quantity is sent for a location the inventory item is not stocked at
+NOT_STOCKED_CODE = "ITEM_NOT_STOCKED_AT_LOCATION"
+
+
+def activate_inventory_level(inventory_item_id: str, location_id: str) -> str | None:
+	"""
+	Stock an inventory item at a Shopify location (it starts at 0 available). Must run inside
+	``Session.temp()``. Returns ``None`` on success, otherwise Shopify's error message.
+	"""
+	try:
+		response = execute_graphql(
+			INVENTORY_ACTIVATE_MUTATION,
+			{
+				"inventoryItemId": f"gid://shopify/InventoryItem/{inventory_item_id}",
+				"locationId": f"gid://shopify/Location/{location_id}",
+			},
+		)
+	except ShopifyGraphQLError as e:
+		return str(e)
+
+	payload = ((response or {}).get("data") or {}).get("inventoryActivate") or {}
+	errors = [e.get("message") for e in payload.get("userErrors") or [] if isinstance(e, dict)]
+	return "; ".join(m for m in errors if m) or None
+
+
+def _activate_levels(quantities: list[dict], logger=None) -> tuple[list[dict], list[tuple[str, str]]]:
+	"""Stock each quantity's item at its location. Returns ``(activated, [(item_code, error)])``."""
+	activated: list[dict] = []
+	failed: list[tuple[str, str]] = []
+	for q in quantities:
+		error = activate_inventory_level(q["inventory_item_id"], q["location_id"])
+		if error:
+			if logger:
+				logger.warning(
+					"Could not stock item %s at location %s: %s", q["item_code"], q["location_id"], error
+				)
+			failed.append((q["item_code"], f"Could not stock the item at the location: {error}"))
+		else:
+			activated.append(q)
+	return activated, failed
+
+
 def set_inventory_batch(
 	quantities: list[dict],
 	store_name: str,
 	timestamp_iso: str,
 	current_quantities: dict | None = None,
 	logger=None,
+	_activate_missing_levels: bool = True,
 ) -> BatchResult:
 	"""
 	Execute one inventorySetQuantities mutation for up to 250 quantities.
@@ -285,6 +340,9 @@ def set_inventory_batch(
 	# Generate a stable idempotency key for this batch so retries don't double-apply.
 	# Key is deterministic: same inputs always produce the same key.
 	key_parts = f"{store_name}:{timestamp_iso}:{','.join(sorted(q['inventory_item_id'] for q in quantities))}"
+	if not _activate_missing_levels:
+		# the retry after stocking missing locations must not reuse the first attempt's key
+		key_parts += ":levels-activated"
 	idempotency_key = hashlib.md5(key_parts.encode()).hexdigest()
 
 	variables = {
@@ -294,7 +352,7 @@ def set_inventory_batch(
 			"reason": "correction",
 			"referenceDocumentUri": f"fateh://inventory-sync/{store_name}/{timestamp_iso}",
 			"quantities": graphql_quantities,
-		}
+		},
 	}
 
 	response = execute_graphql(INVENTORY_SET_MUTATION, variables)
@@ -346,11 +404,35 @@ def set_inventory_batch(
 		for q in quantities:
 			failed.append((q["item_code"], combined))
 	else:
+		needs_stocking: list[dict] = []
 		for idx, q in enumerate(quantities):
-			if idx in failed_indexes:
-				failed.append((q["item_code"], "; ".join(failed_indexes[idx])))
-			else:
+			messages = failed_indexes.get(idx)
+			if not messages:
 				succeeded.append(q["item_code"])
+			elif _activate_missing_levels and all(NOT_STOCKED_CODE in m for m in messages):
+				# Shopify only takes a quantity where the item is stocked. Nothing to send there (0):
+				# that is not an error. Stock to send: stock the item at that location, then send it.
+				if q["qty"] <= 0:
+					succeeded.append(q["item_code"])
+				else:
+					needs_stocking.append(q)
+			else:
+				failed.append((q["item_code"], "; ".join(messages)))
+
+		if needs_stocking:
+			activated, activation_failed = _activate_levels(needs_stocking, logger)
+			failed.extend(activation_failed)
+			if activated:
+				retry = set_inventory_batch(
+					activated,
+					store_name,
+					timestamp_iso,
+					None,
+					logger,
+					_activate_missing_levels=False,
+				)
+				succeeded.extend(retry.succeeded)
+				failed.extend(retry.failed)
 
 	if logger and failed:
 		logger.info(
