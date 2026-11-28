@@ -13,6 +13,10 @@ from frappe import _
 from frappe.utils import now_datetime
 
 from fateh_shopify_connector.fateh_shopify_connector.connection import DEFAULT_API_VERSION
+from fateh_shopify_connector.fateh_shopify_connector.item_selection import (
+	collect_eligible_items,
+	is_item_selected,
+)
 from fateh_shopify_connector.fateh_shopify_connector.utils import (
 	create_shopify_log,
 	get_eligible_stores_for_item,
@@ -141,20 +145,12 @@ def sync_item_price_to_shopify(doc, method=None):
 	if not stores:
 		return
 
-	# TODO: This logic only considers explicit "Item Shopify Store" rows with enabled=1
-	# and ignores stores where the item is auto-eligible via store filters. Update to
-	# compute eligible stores the same way as sync_item_to_shopify by calling
-	# get_eligible_stores_for_item(item_code) (or merging that result with any explicit
-	# enabled rows) and iterate over that unified list to enqueue sync_item_to_store
-	# for each eligible store so filter-based eligibilities are included.
-	# Check if item is linked to any of these stores
+	# Eligible = an enabled Item Shopify Store row, or the store's automatic selection (filters, brands,
+	# company, stock) picks the item, and not an explicitly disabled row. Same rule as everywhere else.
 	for store_name in stores:
-		# Check if item has this store enabled
-		has_store = frappe.db.exists(
-			"Item Shopify Store", {"parent": item_code, "shopify_store": store_name, "enabled": 1}
-		)
+		store = frappe.get_doc("Shopify Store", store_name)
 
-		if has_store:
+		if _is_item_eligible_for_store_sql(item_code, store):
 			frappe.enqueue(
 				"fateh_shopify_connector.fateh_shopify_connector.product.sync_item_to_store",
 				queue="short",
@@ -167,13 +163,13 @@ def sync_item_price_to_shopify(doc, method=None):
 @frappe.whitelist()
 def _is_item_eligible_for_store_sql(item_code: str, store) -> bool:
 	"""
-	Check if a single item is eligible for a store using SQL (same logic as bulk sync).
+	Check if a single item is eligible for a store (same rules as the bulk sync).
 
 	Priority:
 	1. Explicit Item Shopify Store row with enabled=1 → eligible
 	2. Explicit Item Shopify Store row with enabled=0 → not eligible
-	3. Store item_filters match via SQL → eligible
-	4. No filters configured → not eligible
+	3. The store's automatic selection (filters, brands, company, stock) picks the item → eligible
+	4. No selector configured → not eligible
 	"""
 	# Check explicit override row
 	explicit = frappe.db.get_value(
@@ -184,30 +180,7 @@ def _is_item_eligible_for_store_sql(item_code: str, store) -> bool:
 	if explicit is not None:
 		return bool(explicit)
 
-	# No explicit row — check via store filters (same SQL approach as _collect_eligible_items)
-	if not store.item_filters:
-		return False
-
-	frappe_filters = {"name": item_code, "disabled": 0}
-	for filter_row in store.item_filters:
-		field = filter_row.erpnext_field
-		ftype = filter_row.filter_type
-		value = filter_row.field_value or ""
-
-		if ftype == "Field Equals":
-			frappe_filters[field] = value
-		elif ftype == "Field In":
-			values = [v.strip() for v in value.split(",") if v.strip()]
-			if values:
-				frappe_filters[field] = ["in", values]
-		elif ftype == "Field Not In":
-			values = [v.strip() for v in value.split(",") if v.strip()]
-			if values:
-				frappe_filters[field] = ["not in", values]
-		elif ftype in ("Field Has Value", "Field Not Empty"):
-			frappe_filters[field] = ["is", "set"]
-
-	return bool(frappe.get_all("Item", filters=frappe_filters, pluck="name", limit=1))
+	return is_item_selected(item_code, store)
 
 
 @frappe.whitelist()
@@ -1155,52 +1128,12 @@ def _sync_item_image_to_shopify(item, store, product_id: str, store_row, force: 
 
 
 def _collect_eligible_items(store) -> list[str]:
-	"""Collect all item codes eligible for this store using efficient DB queries."""
-	# Items explicitly linked with enabled=1
-	explicit_items = set(
-		frappe.get_all(
-			"Item Shopify Store",
-			filters={"shopify_store": store.name, "enabled": 1},
-			pluck="parent",
-		)
-	)
-
-	if not store.item_filters:
-		return list(explicit_items)
-
-	# A row with enabled=0 is an explicit "do not sync" that wins over the store's filters. This is the
-	# same rule as is_item_eligible_for_store / _is_item_eligible_for_store_sql, and it is what keeps an
-	# item that was removed from Shopify from being pushed again by Sync All Items.
-	explicitly_disabled = set(
-		frappe.get_all(
-			"Item Shopify Store",
-			filters={"shopify_store": store.name, "enabled": 0},
-			pluck="parent",
-		)
-	)
-
-	# Build frappe filters from store's item_filters rows (one DB query per set of conditions)
-	frappe_filters = {"disabled": 0}
-	for filter_row in store.item_filters:
-		field = filter_row.erpnext_field
-		ftype = filter_row.filter_type
-		value = filter_row.field_value or ""
-
-		if ftype == "Field Equals":
-			frappe_filters[field] = value
-		elif ftype == "Field In":
-			values = [v.strip() for v in value.split(",") if v.strip()]
-			if values:
-				frappe_filters[field] = ["in", values]
-		elif ftype == "Field Not In":
-			values = [v.strip() for v in value.split(",") if v.strip()]
-			if values:
-				frappe_filters[field] = ["not in", values]
-		elif ftype in ("Field Has Value", "Field Not Empty"):
-			frappe_filters[field] = ["is", "set"]
-
-	filter_items = set(frappe.get_all("Item", filters=frappe_filters, pluck="name"))
-	return list(explicit_items | (filter_items - explicitly_disabled))
+	"""
+	Collect all item codes eligible for this store: enabled Item Shopify Store rows plus the store's
+	automatic selection (filters, brands, company, stock), minus rows with enabled=0.
+	See ``item_selection`` for the rules; every eligibility path shares that one implementation.
+	"""
+	return collect_eligible_items(store)
 
 
 def sync_items_to_store(store_name: str, initiating_user: str | None = None):

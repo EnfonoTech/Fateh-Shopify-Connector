@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 import frappe
 from frappe import _
 
+from fateh_shopify_connector.fateh_shopify_connector.item_selection import is_item_selected
 from fateh_shopify_connector.utils.logger import get_logger
 
 if TYPE_CHECKING:
@@ -138,8 +139,9 @@ def is_item_eligible_for_store(item: "Document", store: "Document") -> bool:
 	Check if an item is eligible to sync to a specific store.
 
 	Eligibility is determined by:
-	1. Manual override via Item Shopify Store row with enabled=1
-	2. Automatic eligibility via store filters (if no manual row or row exists but not explicitly disabled)
+	1. Manual override via Item Shopify Store row: enabled=1 is eligible, enabled=0 is explicitly not
+	2. Otherwise the store's automatic selection (item filters, brands, company, stock) picks the item.
+	   See ``item_selection`` for the rules; every eligibility path shares that one implementation.
 
 	Args:
 		item: Item document
@@ -157,15 +159,7 @@ def is_item_eligible_for_store(item: "Document", store: "Document") -> bool:
 		else:
 			return False  # Explicitly disabled
 
-	# Check auto-eligibility via store filters
-	if not store.item_filters:
-		return False  # No filters means no auto-eligibility
-
-	for filter_row in store.item_filters:
-		if not evaluate_filter(item, filter_row):
-			return False
-
-	return True  # All filters passed
+	return is_item_selected(item.name, store)
 
 
 def get_item_shopify_store_row(item: "Document", store: "Document") -> "Document | None":

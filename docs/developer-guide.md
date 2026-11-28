@@ -117,7 +117,24 @@ For private apps or direct API tokens from Shopify Admin → Apps → Develop ap
 
 An item is eligible for a store if:
 1. It has an `Item Shopify Store` row with `shopify_store = <store>` and `enabled = 1`, **OR**
-2. It matches all rows in the store's **Item Eligibility Filters**
+2. It has **no** row for the store and it passes the store's **automatic selection** (below).
+
+A row with `enabled = 0` always wins: the item is never selected automatically for that store. This is how an item stays out after you remove it from Shopify.
+
+**Automatic selection** is set on the Shopify Store (sections *Item Eligibility Filters* and *Item Selection*). Everything you set must match (AND). Disabled items are never selected.
+
+| Setting | Meaning | Selects items on its own? |
+|---------|---------|---------------------------|
+| **Item Filters** | Field Equals / In / Not In / Has Value on any Item field | Yes |
+| **Brands** | The item's Brand is one of the listed brands (empty = any brand) | Yes |
+| **Only Items Defined for This Company** | The item has a row in Item → Item Defaults for the store's Company | Yes |
+| **Only Stock Items** | Maintain Stock is ticked | **No**, it only narrows. With no other setting it selects nothing, so it can never select every stock item by accident. |
+
+Example: Brand *Acme* + Only Stock Items + Only Items Defined for This Company = enabled Acme items that maintain stock and are defined for this store's company.
+
+One implementation (`item_selection.py`) serves Sync All Items, **Sync to Shopify** on an Item, the Item and Item Price save hooks, the "no longer eligible" removal scope and the preview, so they always agree.
+
+**Preview before you sync.** Shopify Store → Sync → **Preview Items to Sync** shows how many items *Sync All Items* would push, a sample, and the criteria in force. It changes nothing in Shopify. Check it first: item sync creates products that go live in the store, at roughly 1.5 seconds per item.
 
 ### Sync Triggers
 

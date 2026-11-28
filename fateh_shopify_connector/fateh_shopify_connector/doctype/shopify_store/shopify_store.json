@@ -64,6 +64,11 @@
   "auto_create_collections",
   "section_break_filters",
   "item_filters",
+  "section_break_item_selection",
+  "item_brands",
+  "column_break_item_selection",
+  "only_company_items",
+  "only_stock_items",
   "section_break_taxes",
   "default_sales_tax_account",
   "default_shipping_charges_account",
@@ -451,6 +456,37 @@
    "options": "Shopify Store Item Filter"
   },
   {
+   "description": "These combine (AND) with the Item Filters above. Disabled items are never selected. An item that has its own Shopify Stores row is controlled by that row instead.",
+   "fieldname": "section_break_item_selection",
+   "fieldtype": "Section Break",
+   "label": "Item Selection (Brand, Company, Stock)"
+  },
+  {
+   "description": "Only items whose Brand is one of these. Leave empty to allow any brand.",
+   "fieldname": "item_brands",
+   "fieldtype": "Table",
+   "label": "Brands",
+   "options": "Shopify Store Brand"
+  },
+  {
+   "fieldname": "column_break_item_selection",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "description": "Only items that have a row in Item → Item Defaults for this store's Company.",
+   "fieldname": "only_company_items",
+   "fieldtype": "Check",
+   "label": "Only Items Defined for This Company"
+  },
+  {
+   "default": "0",
+   "description": "Only items with Maintain Stock ticked. This only narrows the selection: on its own it selects nothing, so also add a brand, a filter or the company option.",
+   "fieldname": "only_stock_items",
+   "fieldtype": "Check",
+   "label": "Only Stock Items"
+  },
+  {
    "fieldname": "section_break_taxes",
    "fieldtype": "Section Break",
    "label": "Tax Settings"
@@ -546,7 +582,7 @@
    "link_fieldname": "shopify_store"
   }
  ],
- "modified": "2026-06-18 00:00:00.000000",
+ "modified": "2026-11-28 18:30:00.000000",
  "modified_by": "Administrator",
  "module": "Fateh Shopify Connector",
  "name": "Shopify Store",

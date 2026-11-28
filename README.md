@@ -41,7 +41,7 @@ Full OAuth 2.0 flow — authorize directly from the Shopify Store form. Shopify 
 Link existing Shopify products to ERPNext items by matching SKUs. Generates a report of matched, unmatched, and conflicting items.
 
 ### Item Eligibility Filters
-Control which items sync to which stores using manual overrides or automatic filter rules (e.g., "if field X has value, sync to store Y").
+Control which items sync to which stores using manual overrides or automatic selection: item filter rules (e.g., "if field X has value, sync to store Y"), brands, "only items defined for this company" and "only stock items". Disabled items are never selected, and a **Preview Items to Sync** button shows the count before anything is pushed.
 
 ## Documentation
 

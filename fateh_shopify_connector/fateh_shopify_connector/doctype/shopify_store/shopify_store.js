@@ -259,6 +259,17 @@ frappe.ui.form.on("Shopify Store", {
 			}
 		}
 
+		// Show which items Sync All Items would push, without pushing anything
+		if (!frm.is_new() && frm.doc.enabled) {
+			frm.add_custom_button(
+				__("Preview Items to Sync"),
+				function () {
+					frm.trigger("preview_items_to_sync");
+				},
+				__("Sync")
+			);
+		}
+
 		// Remove products from Shopify (archive or delete). Works on any enabled, connected store.
 		if (!frm.is_new() && frm.doc.enabled) {
 			frm.add_custom_button(
@@ -542,6 +553,63 @@ frappe.ui.form.on("Shopify Store", {
 		}).fail(function () {
 			frappe.realtime.off("shopify_item_sync_progress");
 			dialog.hide();
+		});
+	},
+
+	preview_items_to_sync(frm) {
+		if (frm.is_dirty()) {
+			frappe.msgprint(__("Save the store first. The preview uses the saved item selection."));
+			return;
+		}
+
+		frappe.call({
+			method: "fateh_shopify_connector.fateh_shopify_connector.item_selection.preview_eligible_items",
+			args: { store_name: frm.doc.name },
+			freeze: true,
+			freeze_message: __("Counting items..."),
+			callback(r) {
+				if (r.exc || !r.message) return;
+				const d = r.message;
+				const esc = (v) => frappe.utils.escape_html(v);
+
+				let notes = "";
+				if (d.only_stock_without_selector) {
+					notes += `<div class="alert alert-warning">${__(
+						"'Only Stock Items' is ticked but nothing selects items. Add a brand, an item filter or 'Only Items Defined for This Company'. 'Only Stock Items' alone selects nothing."
+					)}</div>`;
+				} else if (!d.has_selector) {
+					notes += `<div class="alert alert-info">${__(
+						"No automatic selection is set. Only items with an enabled Shopify Stores row are included."
+					)}</div>`;
+				}
+				if (d.count > 500) {
+					notes += `<div class="alert alert-danger">${__(
+						"This is a lot of products. Sync All Items creates them live in Shopify at roughly 1.5 seconds each. Narrow the selection first if that is not what you want."
+					)}</div>`;
+				}
+
+				const criteria = d.criteria.length
+					? `<ul>${d.criteria.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>`
+					: `<p class="text-muted">${__("None")}</p>`;
+				const sample = d.sample.length
+					? `<p class="text-muted small">${d.sample.map(esc).join(", ")}${
+							d.count > d.sample.length ? ", ..." : ""
+					  }</p>`
+					: "";
+
+				frappe.msgprint({
+					title: __("Items to Sync"),
+					indicator: d.count ? "blue" : "orange",
+					message: `
+						${notes}
+						<p><b>${__("{0} item(s) would be pushed", [d.count])}</b>
+						<span class="text-muted">(${__("{0} with an enabled Shopify Stores row", [d.explicit_rows])})</span></p>
+						${sample}
+						<p class="text-muted" style="margin-bottom:4px;">${__("Automatic selection (all must match)")}</p>
+						${criteria}
+					`,
+				});
+			},
 		});
 	},
 

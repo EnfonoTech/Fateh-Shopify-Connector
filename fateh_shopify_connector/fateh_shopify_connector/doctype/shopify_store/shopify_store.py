@@ -25,6 +25,9 @@ class ShopifyStore(Document):
 	if TYPE_CHECKING:
 		from frappe.types import DF
 
+		from fateh_shopify_connector.fateh_shopify_connector.doctype.shopify_store_brand.shopify_store_brand import (
+			ShopifyStoreBrand,
+		)
 		from fateh_shopify_connector.fateh_shopify_connector.doctype.shopify_store_collection_mapping.shopify_store_collection_mapping import (
 			ShopifyStoreCollectionMapping,
 		)
@@ -75,12 +78,15 @@ class ShopifyStore(Document):
 		enabled: DF.Check
 		inventory_sync_frequency: DF.Int
 		inventory_sync_mode: DF.Data
+		item_brands: DF.Table[ShopifyStoreBrand]
 		item_field_map: DF.Table[ShopifyStoreItemField]
 		item_filters: DF.Table[ShopifyStoreItemFilter]
 		item_group: DF.Link | None
 		last_inventory_sync: DF.Datetime | None
 		last_order_sync: DF.Datetime | None
 		oauth_status: DF.Data | None
+		only_company_items: DF.Check
+		only_stock_items: DF.Check
 		payment_method_mapping: DF.Table[ShopifyStorePaymentMethodMapping]
 		price_list: DF.Link | None
 		sales_invoice_series: DF.Literal[None]
