@@ -453,13 +453,16 @@ footer a{color:var(--accent);text-decoration:none}
 <section class="section" id="permissions">
   <div class="eyebrow">Reference</div>
   <h2>Permissions</h2>
-  <p class="section-lead">Access to Shopify Store and Fateh Shopify Log follows these role assignments.</p>
+  <p class="section-lead">The Shopify Store holds the Shopify API credentials, so only administrators can open it. Every other role that needs to link to it gets <strong>select</strong> only.</p>
   <div class="perm-grid">
-    <div class="perm-card"><div class="perm-role">Sales Manager</div><div class="perm-item ok">Read &amp; Write</div><div class="perm-item ok">Create &amp; Delete</div><div class="perm-item ok">Import &amp; Export</div><div class="perm-item ok">Email &amp; Print</div></div>
-    <div class="perm-card"><div class="perm-role">System Manager</div><div class="perm-item ok">Full administrative access</div><div class="perm-item ok">Create &amp; Delete</div><div class="perm-item ok">Import &amp; Export</div><div class="perm-item ok">Share</div></div>
-    <div class="perm-card"><div class="perm-role">Sales User</div><div class="perm-item ok">Read</div><div class="perm-item ok">Reports</div><div class="perm-item ok">Email &amp; Print</div><div class="perm-item" style="opacity:.4">No write access</div></div>
-    <div class="perm-card"><div class="perm-role">Accounts Manager</div><div class="perm-item ok">Read</div><div class="perm-item ok">Reports</div><div class="perm-item ok">Email &amp; Print</div><div class="perm-item" style="opacity:.4">No write access</div></div>
-    <div class="perm-card"><div class="perm-role">Accounts User</div><div class="perm-item ok">Read</div><div class="perm-item ok">Reports</div><div class="perm-item" style="opacity:.4">No write access</div><div class="perm-item" style="opacity:.4">No email/print</div></div>
+    <div class="perm-card"><div class="perm-role">System Manager</div><div class="perm-item ok">Full access</div><div class="perm-item ok">Create &amp; Delete, Import &amp; Export</div><div class="perm-item ok">Credentials (access token, client secret, shared secret)</div></div>
+    <div class="perm-card"><div class="perm-role">Sales Manager</div><div class="perm-item ok">Read &amp; Write, Create &amp; Delete</div><div class="perm-item ok">Import &amp; Export</div><div class="perm-item" style="opacity:.4">No access to the credentials</div></div>
+    <div class="perm-card"><div class="perm-role">Sales User, Accounts User, Accounts Manager</div><div class="perm-item ok">Select only: pick the store in a link</div><div class="perm-item" style="opacity:.4">Cannot open the Shopify Store</div></div>
+    <div class="perm-card"><div class="perm-role">Stock User, Stock Manager, Item Manager</div><div class="perm-item ok">Select only: use the Item's Shopify Stores table</div><div class="perm-item" style="opacity:.4">No Shopify buttons on the Item form</div></div>
+  </div>
+  <div class="info-box success" style="margin-top:20px">
+    <span class="info-icon">🔒</span>
+    <div class="ib-body"><strong>Actions need write access.</strong> Sync, push stock, register webhooks, fetch orders, connect OAuth and remove products all require <em>write</em> on the Shopify Store (and read on the Item for the Item buttons). The Item form shows the Shopify buttons only to users who have it. The <strong>Fateh Shopify Log</strong> is readable by System Manager, Sales Manager and Sales User; only System Manager can change it.</div>
   </div>
 </section>
 

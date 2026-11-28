@@ -85,7 +85,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-11-28 17:30:00.000000",
+ "modified": "2026-11-28 22:30:00.000000",
  "modified_by": "Administrator",
  "module": "Fateh Shopify Connector",
  "name": "Fateh Shopify Connector",
@@ -94,7 +94,14 @@
  "parent_page": "",
  "public": 1,
  "quick_lists": [],
- "roles": [],
+ "roles": [
+  {
+   "role": "System Manager"
+  },
+  {
+   "role": "Sales Manager"
+  }
+ ],
  "sequence_id": 25.0,
  "shortcuts": [
   {

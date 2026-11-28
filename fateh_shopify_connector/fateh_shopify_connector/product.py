@@ -163,7 +163,6 @@ def sync_item_price_to_shopify(doc, method=None):
 			)
 
 
-@frappe.whitelist()
 def _is_item_eligible_for_store_sql(item_code: str, store) -> bool:
 	"""
 	Check if a single item is eligible for a store (same rules as the bulk sync).
@@ -193,7 +192,12 @@ def manual_sync_item_to_shopify(item_code: str):
 
 	Checks both explicit Item Shopify Store rows AND store item_filters (same
 	SQL logic as Sync All Items) so filter-matched items don't need a row first.
+
+	Needs read access to the Item and write access to Shopify Store: it pushes to the Shopify account.
 	"""
+	frappe.has_permission("Item", "read", item_code, throw=True)
+	frappe.has_permission("Shopify Store", "write", throw=True)
+
 	stores = frappe.get_all(
 		"Shopify Store", filters={"enabled": 1, "enable_item_sync": 1}, pluck="name"
 	)

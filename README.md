@@ -43,6 +43,9 @@ Link existing Shopify products to ERPNext items by matching SKUs. Generates a re
 ### Item Eligibility Filters
 Control which items sync to which stores using manual overrides or automatic selection: item filter rules (e.g., "if field X has value, sync to store Y"), brands, item groups (with sub-groups), "only items defined for this company" and "only stock items". Disabled items are never selected, and a **Preview Items to Sync** button lists the items, with links to each item in ERPNext and its product in Shopify, before anything is pushed. With Inventory Sync on, an item's stock is pushed together with the item, including items that have stock at only some locations. Sync All Items and Remove Items from Shopify can also be limited to chosen brands and item groups for a single run.
 
+### Permissions
+Only System Manager and Sales Manager can open the Shopify Store, and only System Manager can see its credentials. Other roles that link to it get select access only, and every action checks write permission. See the developer guide.
+
 ## Documentation
 
 Full documentation: **[fateh-shopify-connector-docs.vercel.app](https://fateh-shopify-connector-docs.vercel.app)**

@@ -215,6 +215,7 @@ class ShopifyStore(Document):
 	@frappe.whitelist()
 	def test_connection(self):
 		"""Test the Shopify API connection."""
+		self.check_permission("write")
 		from shopify.resources import Shop
 		from shopify.session import Session
 
@@ -260,6 +261,7 @@ class ShopifyStore(Document):
 	@frappe.whitelist()
 	def fetch_shopify_locations(self):
 		"""Fetch locations from Shopify and return them for the JS to populate the table."""
+		self.check_permission("write")
 		from shopify.resources import Location
 		from shopify.session import Session
 
@@ -320,6 +322,7 @@ class ShopifyStore(Document):
 	@frappe.whitelist()
 	def fetch_products_and_map_by_sku(self):
 		"""Enqueue background job to fetch products from Shopify and auto-map by SKU."""
+		self.check_permission("write")
 		frappe.enqueue(
 			"fateh_shopify_connector.fateh_shopify_connector.doctype.shopify_store.shopify_store._fetch_products_and_map_by_sku_job",
 			queue="long",
@@ -345,6 +348,8 @@ class ShopifyStore(Document):
 		``brands`` / ``item_groups`` limit this one run (chosen in the Sync All Items dialog) to eligible
 		items that also have one of those brands / are in one of those groups. The saved selection is unchanged.
 		"""
+		self.check_permission("write")
+
 		if not self.enabled:
 			frappe.throw(_("Store is not enabled"))
 
@@ -361,6 +366,7 @@ class ShopifyStore(Document):
 	@frappe.whitelist()
 	def sync_inventory(self):
 		"""Manual trigger to sync all inventory to this Shopify store."""
+		self.check_permission("write")
 		from fateh_shopify_connector.fateh_shopify_connector.inventory import manual_inventory_sync
 
 		manual_inventory_sync(self.name)
@@ -368,6 +374,7 @@ class ShopifyStore(Document):
 	@frappe.whitelist()
 	def fetch_shopify_collections(self):
 		"""Fetch all collections (custom and smart) from Shopify."""
+		self.check_permission("write")
 		from shopify.resources import CustomCollection, SmartCollection
 		from shopify.session import Session
 
@@ -434,6 +441,7 @@ class ShopifyStore(Document):
 	@frappe.whitelist()
 	def fetch_and_sync_orders(self):
 		"""Manual trigger to sync new orders from Shopify."""
+		self.check_permission("write")
 		logger = get_logger()
 		logger.info("Manual trigger to sync new orders from Shopify for store: %s", self.shop_domain)
 		if not self.enabled:
@@ -471,6 +479,7 @@ class ShopifyStore(Document):
 	@frappe.whitelist()
 	def register_webhooks(self):
 		"""Register webhooks with Shopify for this store."""
+		self.check_permission("write")
 		logger = get_logger()
 		logger.info("Registering webhooks for Shopify store: %s", self.shop_domain)
 
@@ -556,6 +565,7 @@ class ShopifyStore(Document):
 	@frappe.whitelist()
 	def fetch_webhooks(self):
 		"""Fetch registered webhooks from Shopify for this site."""
+		self.check_permission("write")
 		from shopify.resources import Webhook
 		from shopify.session import Session
 

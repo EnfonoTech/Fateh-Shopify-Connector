@@ -86,6 +86,49 @@ class TestActivateInventoryLevel(unittest.TestCase):
 			self.assertEqual(g.activate_inventory_level("111", "222"), "boom")
 
 
+class TestIdempotencyKey(unittest.TestCase):
+	"""One sync sends a batch per location with the same items and timestamp. Shopify rejects a reused key
+	with different parameters (IDEMPOTENCY_KEY_PARAMETER_MISMATCH), so the key must follow the request."""
+
+	def _key(self, quantities, current=None, ts="2026-11-28T00:00:00", **kwargs):
+		with patch.object(g, "execute_graphql", return_value=set_response()) as gql:
+			g.set_inventory_batch(quantities, "s.myshopify.com", ts, current or {}, None, **kwargs)
+		return gql.call_args.args[1]["idempotencyKey"]
+
+	def test_different_locations_of_the_same_item_get_different_keys(self):
+		self.assertNotEqual(self._key([q("A", "L1", 33)]), self._key([q("A", "L2", 12)]))
+
+	def test_a_different_quantity_gets_a_different_key(self):
+		self.assertNotEqual(self._key([q("A", "L1", 33)]), self._key([q("A", "L1", 34)]))
+
+	def test_a_different_expected_current_quantity_gets_a_different_key(self):
+		self.assertNotEqual(
+			self._key([q("A", "L1", 33)], {("111", "L1"): 0}),
+			self._key([q("A", "L1", 33)], {("111", "L1"): 5}),
+		)
+
+	def test_an_identical_retry_keeps_the_same_key(self):
+		self.assertEqual(self._key([q("A", "L1", 33)]), self._key([q("A", "L1", 33)]))
+
+	def test_the_order_of_quantities_does_not_change_the_key(self):
+		a, b = q("A", "L1", 33), q("B", "L2", 12, inventory_item_id="222")
+		self.assertEqual(self._key([a, b]), self._key([b, a]))
+
+	def test_a_new_run_gets_a_new_key(self):
+		self.assertNotEqual(
+			self._key([q("A", "L1", 33)]), self._key([q("A", "L1", 33)], ts="2026-11-28T00:05:00")
+		)
+
+	def test_the_post_activation_retry_has_its_own_key(self):
+		self.assertNotEqual(
+			self._key([q("A", "L1", 33)]), self._key([q("A", "L1", 33)], _activate_missing_levels=False)
+		)
+
+	def test_every_location_batch_of_one_sync_gets_a_distinct_key(self):
+		keys = {self._key([q("A", loc, qty)]) for loc, qty in (("L1", 33), ("L2", 12), ("L3", 0))}
+		self.assertEqual(len(keys), 3)
+
+
 class TestSetInventoryBatchStocksMissingLocations(unittest.TestCase):
 	def test_all_ok_makes_a_single_call(self):
 		result, gql = run([q("A", "L1", 5)], [set_response()])

@@ -1324,7 +1324,12 @@ def manual_sync_item_inventory(item_code: str):
 
 	Called from the Item form "Sync Inventory to Shopify" button.
 	Returns a summary dict of results per store.
+
+	Needs read access to the Item and write access to Shopify Store: it pushes to the Shopify account.
 	"""
+	frappe.has_permission("Item", "read", item_code, throw=True)
+	frappe.has_permission("Shopify Store", "write", throw=True)
+
 	logger = get_logger()
 
 	# Find all stores where this item has a mapped Shopify variant

@@ -5,6 +5,11 @@ frappe.ui.form.on("Item", {
 	refresh(frm) {
 		if (frm.is_new()) return;
 
+		// These buttons push to the Shopify account, so they need write access to Shopify Store.
+		// Without it there are no buttons and no calls: the calls below would raise a permission
+		// error on every Item form for users (e.g. Stock Users) who have no access to Shopify Store.
+		if (!frappe.model.can_write("Shopify Store")) return;
+
 		// Check for stores with item sync enabled
 		frappe.call({
 			method: "frappe.client.get_count",

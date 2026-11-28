@@ -131,7 +131,8 @@
    "fieldname": "access_token",
    "fieldtype": "Data",
    "label": "Access Token",
-   "mandatory_depends_on": "eval:doc.auth_method == 'Legacy (Access Token)' && doc.enabled"
+   "mandatory_depends_on": "eval:doc.auth_method == 'Legacy (Access Token)' && doc.enabled",
+   "permlevel": 1
   },
   {
    "depends_on": "eval:doc.auth_method == 'OAuth'",
@@ -147,7 +148,8 @@
    "fieldname": "client_secret",
    "fieldtype": "Password",
    "label": "Client Secret",
-   "mandatory_depends_on": "eval:doc.auth_method == 'OAuth' && doc.enabled"
+   "mandatory_depends_on": "eval:doc.auth_method == 'OAuth' && doc.enabled",
+   "permlevel": 1
   },
   {
    "depends_on": "eval:doc.auth_method == 'OAuth'",
@@ -179,7 +181,8 @@
    "description": "For manual webhook HMAC validation. If set, overrides the Client Secret for OAuth stores.",
    "fieldname": "shared_secret",
    "fieldtype": "Data",
-   "label": "Shared Secret (Manual Override)"
+   "label": "Shared Secret (Manual Override)",
+   "permlevel": 1
   },
   {
    "fieldname": "section_break_erpnext",
@@ -598,7 +601,7 @@
    "link_fieldname": "shopify_store"
   }
  ],
- "modified": "2026-11-28 20:00:00.000000",
+ "modified": "2026-11-28 22:30:00.000000",
  "modified_by": "Administrator",
  "module": "Fateh Shopify Connector",
  "name": "Shopify Store",
@@ -614,28 +617,9 @@
    "print": 1,
    "read": 1,
    "report": 1,
-   "role": "Sales Manager",
+   "role": "System Manager",
    "share": 1,
    "write": 1
-  },
-  {
-   "email": 1,
-   "print": 1,
-   "read": 1,
-   "report": 1,
-   "role": "Sales User"
-  },
-  {
-   "email": 1,
-   "print": 1,
-   "read": 1,
-   "report": 1,
-   "role": "Accounts Manager"
-  },
-  {
-   "read": 1,
-   "report": 1,
-   "role": "Accounts User"
   },
   {
    "create": 1,
@@ -646,8 +630,38 @@
    "print": 1,
    "read": 1,
    "report": 1,
-   "role": "System Manager",
+   "role": "Sales Manager",
    "share": 1,
+   "write": 1
+  },
+  {
+   "role": "Sales User",
+   "select": 1
+  },
+  {
+   "role": "Accounts Manager",
+   "select": 1
+  },
+  {
+   "role": "Accounts User",
+   "select": 1
+  },
+  {
+   "role": "Stock User",
+   "select": 1
+  },
+  {
+   "role": "Stock Manager",
+   "select": 1
+  },
+  {
+   "role": "Item Manager",
+   "select": 1
+  },
+  {
+   "permlevel": 1,
+   "read": 1,
+   "role": "System Manager",
    "write": 1
   }
  ],

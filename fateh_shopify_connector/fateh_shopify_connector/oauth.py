@@ -99,6 +99,8 @@ def authorize(shopify_store: str):
 	Returns:
 		Authorization URL to redirect user to
 	"""
+	frappe.has_permission("Shopify Store", "write", shopify_store, throw=True)
+
 	logger = get_logger()
 
 	if not shopify_store:

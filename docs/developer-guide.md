@@ -28,13 +28,20 @@ Technical reference for developers working on or integrating with the Fateh Shop
 
 ## Permissions
 
-| Role | Access |
-|------|--------|
-| **Sales Manager** | Full access (create, edit, delete, import/export) |
-| **Sales User** | Read-only + reports |
-| **Accounts Manager** | Read-only + reports |
-| **Accounts User** | Read-only + reports |
-| **System Manager** | Full administrative access |
+The **Shopify Store** holds the Shopify API credentials, so only administrators can open it.
+
+| Role | Shopify Store |
+|------|---------------|
+| **System Manager** | Full access, including the credentials |
+| **Sales Manager** | Read, write, create, delete, import/export, but **not** the credentials |
+| **Sales User, Accounts Manager, Accounts User** | `select` only: they can pick the store in a link field (e.g. the Shopify Store on a Sales Order) but cannot open it |
+| **Stock User, Stock Manager, Item Manager** | `select` only: they can use the Item's **Shopify Stores** table |
+
+- **Credentials at permlevel 1.** `access_token`, `client_secret` and `shared_secret` have permlevel 1, and only System Manager has permlevel-1 access. A Sales Manager can configure the store but cannot see or enter the secrets; the OAuth connection is made by a System Manager.
+- **Actions need write.** Frappe only requires *read* to call a whitelisted method of a document, so every action method of the Shopify Store (sync, stock, webhooks, orders, locations, collections, test connection) checks `write` itself. The Item buttons (**Sync to Shopify**, **Sync Inventory to Shopify**) need read on the Item and write on the Shopify Store; **Remove from Shopify** and **Connect to Shopify** need write on the store. The Item form shows the Shopify buttons only to users who have it, so users without access get no buttons and no permission errors.
+- **Fateh Shopify Log**: System Manager (full), Sales Manager (read, export, print), Sales User (read).
+- The **Fateh Shopify Connector** workspace is limited to System Manager and Sales Manager.
+- The unit tests fail if a new whitelisted method has no permission check (webhook and OAuth callback aside, which are authenticated by signature and signed state).
 
 ## Architecture
 
@@ -254,6 +261,7 @@ Permissions: the user needs write access to the Shopify Store (and to the Item f
 - Reads from ERPNext `Bin` (warehouse stock)
 - Requires Warehouse Mapping: Shopify Store → Warehouse Mapping → map each Shopify location to an ERPNext warehouse
 - **Stock at only some locations works without errors.** Shopify only accepts a quantity at a location where the inventory item is *stocked*, and a new product is stocked at one location only. When Shopify answers `ITEM_NOT_STOCKED_AT_LOCATION` the connector now handles it: a location with **no stock to send (0)** is skipped without an error; a location **with stock** is first stocked (`inventoryActivate`) and the quantity is then sent. An item that has stock in just one mapped warehouse therefore shows that stock at that location and nothing else fails.
+- Each Shopify location's batch gets its own idempotency key built from the whole request (items, location, quantity and expected quantity). A key built only from the item IDs made every location after the first fail with `IDEMPOTENCY_KEY_PARAMETER_MISMATCH` when an item had stock at more than one location.
 - Map each ERPNext warehouse to **one** Shopify location. If two locations map to the same warehouse, that warehouse's full stock is sent to both and Shopify's total is double.
 - Trigger: Shopify Store → Sync → **Sync Inventory**, or automatic via scheduler if `Enable Inventory Sync` is on
 

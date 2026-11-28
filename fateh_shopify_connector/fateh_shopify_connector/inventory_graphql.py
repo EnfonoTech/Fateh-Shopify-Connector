@@ -338,10 +338,16 @@ def set_inventory_batch(
 	]
 
 	# Generate a stable idempotency key for this batch so retries don't double-apply.
-	# Key is deterministic: same inputs always produce the same key.
-	key_parts = f"{store_name}:{timestamp_iso}:{','.join(sorted(q['inventory_item_id'] for q in quantities))}"
+	# Key is deterministic: the same request always gives the same key (a true retry is de-duplicated).
+	# It must depend on the WHOLE request, not just the item IDs: a sync sends one batch per Shopify
+	# location with the same items and the same timestamp, and Shopify rejects a reused key with different
+	# parameters (IDEMPOTENCY_KEY_PARAMETER_MISMATCH), which made every location after the first fail.
+	request_fingerprint = sorted(
+		(q["inventoryItemId"], q["locationId"], q["quantity"], q["changeFromQuantity"])
+		for q in graphql_quantities
+	)
+	key_parts = f"{store_name}:{timestamp_iso}:{request_fingerprint!r}"
 	if not _activate_missing_levels:
-		# the retry after stocking missing locations must not reuse the first attempt's key
 		key_parts += ":levels-activated"
 	idempotency_key = hashlib.md5(key_parts.encode()).hexdigest()
 
