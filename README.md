@@ -50,7 +50,7 @@ Full documentation: **[fateh-shopify-connector-docs.vercel.app](https://fateh-sh
 
 ```bash
 cd $PATH_TO_YOUR_BENCH
-bench get-app https://github.com/EnfonoTech/Fateh-Shopify-Connector.git --branch version-15
+bench get-app https://github.com/EnfonoTech/Fateh-Shopify-Connector.git --branch develop
 bench --site [sitename] install-app fateh_shopify_connector
 bench --site [sitename] migrate
 ```

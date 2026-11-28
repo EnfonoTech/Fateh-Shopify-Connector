@@ -494,7 +494,7 @@ footer a{color:var(--accent);text-decoration:none}
   <p class="section-lead">Requires ERPNext v15+ and Python 3.10+. The <code>ShopifyAPI</code> Python package is installed as a dependency.</p>
   <div class="code-block">
 <span class="cmt"># From your bench directory</span>
-<span class="cmd">bench</span> get-app <span class="str">fateh_shopify_connector</span> --branch version-15
+<span class="cmd">bench</span> get-app <span class="str">https://github.com/EnfonoTech/Fateh-Shopify-Connector.git</span> --branch develop
 
 <span class="cmd">bench</span> --site <span class="str">[your-site]</span> install-app fateh_shopify_connector
 
@@ -509,7 +509,7 @@ footer a{color:var(--accent);text-decoration:none}
 <section class="section" id="authentication">
   <div class="eyebrow">Developer</div>
   <h2>Authentication</h2>
-  <p class="section-lead">The connector uses OAuth 2.0 exclusively. Shopify deprecated legacy private apps in January 2026 — all new apps must use OAuth.</p>
+  <p class="section-lead">OAuth 2.0 is the recommended method. Shopify deprecated legacy private apps in January 2026, so new apps should use OAuth. The Shopify Store form still offers a Legacy (Access Token) auth method for tokens that already exist.</p>
   <div class="auth-card">
     <h3>OAuth 2.0</h3>
     <p>Authorize directly from the Shopify Store form. The connector handles the full OAuth flow — the access token is stored automatically after authorization and refreshed as needed.</p>
@@ -523,7 +523,7 @@ footer a{color:var(--accent);text-decoration:none}
     </ul>
     <div class="code-block" style="margin-top:14px;font-size:11.5px">
 Callback URL:<br>
-<span class="str">https://[your-site]/api/method/fateh_shopify_connector.fateh_shopify_connector.connection.store_request_data</span>
+<span class="str">https://[your-site]/api/method/fateh_shopify_connector.fateh_shopify_connector.oauth.callback</span>
     </div>
   </div>
   <div style="margin-top:8px">
@@ -583,7 +583,7 @@ read_fulfillments, write_fulfillments</div>
   <p class="section-lead">The connector requires a Shopify app created in the <strong style="color:#fff">Shopify Dev Dashboard</strong> (not the older "Develop apps" flow inside Shopify Admin). This gives you the Client ID and Client Secret for the OAuth flow.</p>
   <div class="info-box warn">
     <span class="info-icon">⚠</span>
-    <div class="ib-body"><strong>Shopify deprecated legacy private apps from January 2026.</strong> All new integrations must use OAuth. The connector no longer accepts legacy access tokens.</div>
+    <div class="ib-body"><strong>Shopify deprecated legacy private apps from January 2026.</strong> Create new apps in the Dev Dashboard and use OAuth. Legacy (Access Token) is still selectable on the Shopify Store form, but only for a token you already have.</div>
   </div>
 
   <div style="margin-bottom:28px">
@@ -591,14 +591,14 @@ read_fulfillments, write_fulfillments</div>
     <div class="step-flow">
       <div class="sf-item"><div class="sf-spine"><div class="sf-bullet">1</div><div class="sf-line"></div></div><div class="sf-body"><h4>Open the Shopify Dev Dashboard</h4><p>Go to <code>dev.shopify.com</code> and sign in with your Shopify Partner or store account. A Partner account is free and required for the Dev Dashboard.</p></div></div>
       <div class="sf-item"><div class="sf-spine"><div class="sf-bullet">2</div><div class="sf-line"></div></div><div class="sf-body"><h4>Navigate to Apps → Create app</h4><p>Click <strong style="color:#fff">Apps</strong> in the left sidebar, then <strong style="color:#fff">Create app</strong>. Give it an internal name (e.g. "Fateh ERP Connector") — this appears in Shopify Admin under installed apps.</p></div></div>
-      <div class="sf-item"><div class="sf-spine"><div class="sf-bullet">3</div><div class="sf-line"></div></div><div class="sf-body"><h4>Create a version</h4><p>Inside your new app, click <strong style="color:#fff">Versions → Create version</strong>. You configure redirect URI and scopes on this version.</p></div></div>
+      <div class="sf-item"><div class="sf-spine"><div class="sf-bullet">3</div><div class="sf-line"></div></div><div class="sf-body"><h4>Fill in the "Create an app" form</h4><p>Under <strong style="color:#fff">URLs</strong>: set <strong style="color:#fff">App URL</strong> to your ERPNext site (e.g. <code>https://[your-erpnext-site]</code>), untick <strong style="color:#fff">Embed app in Shopify admin</strong> (the connector has no embedded screen), and paste the callback URL below into <strong style="color:#fff">Allowed redirection URL(s)</strong>. Under <strong style="color:#fff">API access</strong>: paste the comma-separated scope list below into <strong style="color:#fff">Scopes</strong>. Then click <strong style="color:#fff">Create app</strong>.</p></div></div>
       <div class="sf-item sf-last"><div class="sf-spine"><div class="sf-bullet">4</div><div class="sf-line"></div></div><div class="sf-body"><h4>Get Client ID and Client Secret</h4><p>Click <strong style="color:#fff">Client credentials</strong>. Copy both values — you'll enter them into ERPNext in Step 2. Keep the Client Secret confidential.</p></div></div>
     </div>
   </div>
 
   <div style="margin-bottom:28px">
     <div class="eyebrow" style="margin-bottom:14px">Required API Scopes</div>
-    <p style="font-size:14px;color:var(--dim);margin-bottom:14px">Add all of these in the version's configuration. Missing any scope causes sync failures for the corresponding resource type.</p>
+    <p style="font-size:14px;color:var(--dim);margin-bottom:14px">Add all of these in the app's <strong style="color:#fff">Scopes</strong> field. Missing any scope causes sync failures for the corresponding resource type. As a comma-separated list for pasting: <code>read_orders, write_orders, read_customers, write_customers, read_products, write_products, read_inventory, write_inventory, read_locations, read_fulfillments, write_fulfillments</code></p>
     <div class="scope-grid">
       <div class="scope-item">read_orders</div><div class="scope-item">write_orders</div>
       <div class="scope-item">read_customers</div><div class="scope-item">write_customers</div>
@@ -612,7 +612,7 @@ read_fulfillments, write_fulfillments</div>
   <div>
     <div class="eyebrow" style="margin-bottom:12px">Redirect (Callback) URI</div>
     <p style="font-size:14px;color:var(--dim);margin-bottom:14px">In <strong style="color:#fff">Allowed redirection URL(s)</strong>, add your ERPNext callback URL (also shown on the Shopify Store document after Step 2):</p>
-    <div class="code-block">https://<span class="str">[your-erpnext-site]</span>/api/method/fateh_shopify_connector.fateh_shopify_connector.connection.store_request_data</div>
+    <div class="code-block">https://<span class="str">[your-erpnext-site]</span>/api/method/fateh_shopify_connector.fateh_shopify_connector.oauth.callback</div>
     <div class="info-box warn">
       <span class="info-icon">⚠</span>
       <div class="ib-body">The redirect URI must match <strong>exactly</strong> — no trailing slash, correct protocol. A mismatch returns a "redirect_uri_mismatch" error from Shopify during the OAuth flow.</div>

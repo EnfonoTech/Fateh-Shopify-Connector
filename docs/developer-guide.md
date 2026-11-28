@@ -74,7 +74,7 @@ fateh_shopify_connector/
 
 ```bash
 cd $PATH_TO_YOUR_BENCH
-bench get-app https://github.com/enfono/fateh_shopify_connector --branch version-15
+bench get-app https://github.com/EnfonoTech/Fateh-Shopify-Connector.git --branch develop
 bench --site [sitename] install-app fateh_shopify_connector
 bench --site [sitename] migrate
 bench build --app fateh_shopify_connector
@@ -92,8 +92,8 @@ Shopify Store form → Connect to Shopify → Shopify auth page → Callback →
 ```
 
 **Setup:**
-1. Shopify Admin → Settings → Develop Apps → Dev Dashboard → Create app
-2. Add redirect URI: `https://{your-site}/api/method/fateh_shopify_connector.fateh_shopify_connector.oauth.callback`
+1. Open the Shopify Dev Dashboard (`dev.shopify.com`) → Apps → Create app. Do not use the older "Develop apps" flow inside Shopify Admin.
+2. In the "Create an app" form: set **App URL** to your ERPNext site, untick **Embed app in Shopify admin**, add the redirect URI under **Allowed redirection URL(s)**: `https://{your-site}/api/method/fateh_shopify_connector.fateh_shopify_connector.oauth.callback` (the Shopify Store form shows the same value in **Callback URL** after the first Save), and paste the scopes below (comma-separated) into **Scopes**
 3. Note Client ID and Client Secret
 4. Shopify Store form → set Auth Method = **OAuth**, enter Client ID + Client Secret, Save
 5. Actions → **Connect to Shopify** → authorize on Shopify
