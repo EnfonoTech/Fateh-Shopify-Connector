@@ -181,6 +181,13 @@ Progress event payload:
 
 **Stock tracking.** Stock items are created with Track quantity on, so a new product has 0 available and shows as sold out until Inventory Sync pushes stock. Without tracking Shopify treats a product as always in stock and sells it. (Shopify ignores `inventory_management` on the variant, so the connector sets `tracked` on the inventory item.) For an *existing* Shopify product, tracking is only switched on when the store has **Enable Inventory Sync** on; otherwise a product you manage by hand is left as it is. Non-stock items are never tracked.
 
+**Create or update.** If the item's Shopify Stores row already has a product ID, that product is updated. Otherwise the connector looks the SKU (the item code) up in Shopify with an **exact** match (GraphQL `productVariants`, archived and draft products included):
+- exactly one variant has that SKU: that product is updated, unless another item of the store is already linked to it (then the sync stops with an error instead of overwriting that item's product);
+- none: a new product is created;
+- more than one variant has the SKU, or the lookup itself fails: the sync stops with an error in **Fateh Shopify Log**. It never guesses and never creates a possible duplicate.
+
+(Versions before this fix used the REST `Variant.find(sku=...)`, which Shopify ignores. It returned the store's first variant for any SKU, so an item with no stored product ID overwrote an unrelated product.)
+
 **New products go live.** Item sync creates products as **Active** and publishes them to every sales channel of the store. There is no draft option, so check **Preview Items to Sync** first and start with a few items.
 
 ### Mapping Item Group to Shopify

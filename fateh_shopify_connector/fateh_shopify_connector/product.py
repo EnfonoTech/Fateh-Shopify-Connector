@@ -10,9 +10,10 @@ from typing import TYPE_CHECKING, Any
 
 import frappe
 from frappe import _
-from frappe.utils import now_datetime
+from frappe.utils import cstr, now_datetime
 
 from fateh_shopify_connector.fateh_shopify_connector.connection import DEFAULT_API_VERSION
+from fateh_shopify_connector.fateh_shopify_connector.inventory_graphql import execute_graphql
 from fateh_shopify_connector.fateh_shopify_connector.item_selection import (
 	collect_eligible_items,
 	is_item_selected,
@@ -285,6 +286,7 @@ def sync_item_to_store(item_code: str, store_name: str, force: bool = False):
 				existing = _find_shopify_product_by_sku(item_code)
 				if existing:
 					shopify_product_id, shopify_variant_id = existing
+					_assert_product_not_linked_elsewhere(item_code, store_name, shopify_product_id)
 					logger.info(
 						"Found existing Shopify product %s for SKU %s — will update",
 						shopify_product_id,
@@ -356,25 +358,68 @@ def sync_item_to_store(item_code: str, store_name: str, force: bool = False):
 		raise
 
 
+_FIND_VARIANT_BY_SKU_QUERY = """
+query findVariantBySku($query: String!) {
+  productVariants(first: 25, query: $query) {
+    nodes { id sku product { id } }
+  }
+}
+"""
+
+
+def _gid_to_id(gid: str) -> str:
+	"""'gid://shopify/Product/123' -> '123'."""
+	return cstr(gid).rsplit("/", 1)[-1]
+
+
 def _find_shopify_product_by_sku(sku: str) -> tuple[str, str] | None:
-	"""Search Shopify for a product variant matching the given SKU.
-
-	Must be called inside an active Session.temp() context.
-
-	Returns:
-		(product_id, variant_id) strings if found, None otherwise.
 	"""
-	from shopify.resources import Variant
+	Find the Shopify variant whose SKU is exactly ``sku``. Must run inside ``Session.temp()``.
 
-	logger = get_logger()
-	try:
-		variants = _shopify_call_with_retry(Variant.find, sku=sku, limit=1)
-		if variants:
-			v = variants[0]
-			return str(v.product_id), str(v.id)
-	except Exception:
-		logger.warning("SKU lookup failed for %s", sku, exc_info=True)
-	return None
+	The REST ``Variant.find(sku=...)`` this used to call ignores the ``sku`` filter and returns the store's
+	first variant for ANY SKU, so item sync adopted an unrelated product and overwrote it. This uses the
+	GraphQL ``productVariants`` search and then keeps only variants whose SKU equals ``sku`` exactly, so a
+	partial or fuzzy search hit is never adopted. Archived and draft products are searched too.
+
+	Returns ``(product_id, variant_id)``, or ``None`` when no variant has this SKU.
+
+	Raises when the lookup fails (so the caller does not create a duplicate of a product that may exist)
+	and when more than one variant has the SKU (it is not safe to guess which one is the item).
+	"""
+	sku = cstr(sku).strip()
+	if not sku:
+		return None
+
+	search = 'sku:"' + sku.replace("\\", "\\\\").replace('"', '\\"') + '"'
+	response = execute_graphql(_FIND_VARIANT_BY_SKU_QUERY, {"query": search})
+
+	nodes = (((response or {}).get("data") or {}).get("productVariants") or {}).get("nodes") or []
+	matches = [n for n in nodes if cstr(n.get("sku")).strip() == sku]
+
+	if not matches:
+		return None
+	if len(matches) > 1:
+		raise ValueError(
+			f"{len(matches)} Shopify variants have the SKU '{sku}'. Cannot tell which one is this item. "
+			"Give each variant a unique SKU in Shopify, or link the product to the item by hand."
+		)
+
+	node = matches[0]
+	return _gid_to_id((node.get("product") or {}).get("id")), _gid_to_id(node.get("id"))
+
+
+def _assert_product_not_linked_elsewhere(item_code: str, store_name: str, product_id: str) -> None:
+	"""Refuse to adopt a Shopify product that another item of this store already owns."""
+	other = frappe.db.get_value(
+		"Item Shopify Store",
+		{"shopify_store": store_name, "shopify_product_id": product_id, "parent": ["!=", item_code]},
+		"parent",
+	)
+	if other:
+		raise ValueError(
+			f"Shopify product {product_id} (SKU {item_code}) is already linked to item {other} in store "
+			f"{store_name}. Not adopting it for {item_code}: that would overwrite {other}'s product."
+		)
 
 
 def _ensure_inventory_tracking(item, store, product, created: bool) -> bool:
