@@ -290,7 +290,7 @@ footer a{color:var(--accent);text-decoration:none}
 <section class="section" id="features">
   <div class="eyebrow">Capabilities</div>
   <h2>What the connector does</h2>
-  <p class="section-lead">Ten integrated features covering the full Shopify → ERPNext lifecycle, from order ingestion to inventory pushback.</p>
+  <p class="section-lead">Eleven integrated features covering the full Shopify → ERPNext lifecycle, from order ingestion to inventory pushback and product removal.</p>
   <div class="feat-grid">
     <div class="feat-card">
       <svg class="feat-icon" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="14" r="5"/><circle cx="21" cy="14" r="5"/><path d="M14 14h0"/></svg>
@@ -336,6 +336,11 @@ footer a{color:var(--accent);text-decoration:none}
       <svg class="feat-icon cyan-icon" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 14h12M16 10l4 4-4 4"/><circle cx="6" cy="14" r="2"/></svg>
       <h3>SKU-Based Migration Tool</h3>
       <p>Fetch existing Shopify products and map them to ERPNext items by SKU match. Reports matched, unmatched, and conflicting items before committing.</p>
+    </div>
+    <div class="feat-card">
+      <svg class="feat-icon" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h18M11 8V5h6v3M8 8l1 15h10l1-15M12 12v7M16 12v7"/></svg>
+      <h3>Remove Products from Shopify</h3>
+      <p>Archive (reversible, the default) or permanently delete the products you pushed, per item or in bulk from the Shopify Store form. Removed items stop syncing, so they are not pushed again.</p>
     </div>
     <div class="feat-card">
       <svg class="feat-icon" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4v20M4 14h20"/><circle cx="14" cy="14" r="5"/></svg>
@@ -833,6 +838,18 @@ read_fulfillments, write_fulfillments</div>
     <div class="v-card pass"><div class="v-badge vb-pass">Success</div><div class="v-title">What success looks like</div><div class="v-desc">Log shows Status = Success. Sales Order exists with matching total. Customer was found or created. Tax rows match Shopify tax lines. If automation is on, Sales Invoice and Payment Entry are also present.</div></div>
     <div class="v-card fail"><div class="v-badge vb-fail">Failure indicators</div><div class="v-title">Common failure signs</div><div class="v-desc">Log shows Status = Error. No Sales Order created. Traceback mentions: <code>item_not_found</code> (SKU mismatch), <code>tax_account_missing</code>, <code>payment_gateway_not_mapped</code>, or <code>HMAC mismatch</code>.</div></div>
   </div>
+
+  <div class="eyebrow" style="margin:28px 0 12px">Take products down again</div>
+  <p style="font-size:14px;color:var(--dim);margin-bottom:16px">Item sync never removes anything from Shopify: disabling an item or dropping a filter only stops future syncing. To remove products, use <strong style="color:#fff">Remove from Shopify</strong>:</p>
+  <div class="step-flow" style="margin-bottom:20px">
+    <div class="sf-item"><div class="sf-spine"><div class="sf-bullet">1</div><div class="sf-line"></div></div><div class="sf-body"><h4>One item</h4><p>Open the Item and click <strong style="color:#fff">Shopify → Remove from Shopify</strong>. It acts on every store the item is linked to and shows a result per store.</p></div></div>
+    <div class="sf-item"><div class="sf-spine"><div class="sf-bullet">2</div><div class="sf-line"></div></div><div class="sf-body"><h4>Many items</h4><p>On the Shopify Store, click <strong style="color:#fff">Sync → Remove Items from Shopify</strong>. Choose <strong style="color:#fff">All linked items</strong> or <strong style="color:#fff">Only items no longer eligible</strong> (item disabled, its Shopify Stores row disabled, or no longer matching the store's filters). A live count and sample items are shown before you confirm.</p></div></div>
+    <div class="sf-item sf-last"><div class="sf-spine"><div class="sf-bullet">3</div><div class="sf-line"></div></div><div class="sf-body"><h4>Pick Archive or Delete</h4><p><strong style="color:#fff">Archive</strong> (default) sets the product to archived in Shopify and you can restore it there. <strong style="color:#fff">Delete</strong> is permanent: it needs the System Manager role and you must type the store name to confirm.</p></div></div>
+  </div>
+  <div class="info-box warn">
+    <span class="info-icon">⚠</span>
+    <div class="ib-body"><strong>Check the count on a live store.</strong> <em>Fetch Products &amp; Map by SKU</em> also links products that already existed in Shopify, so <em>All linked items</em> includes them. Prefer Archive. Removed items get <strong>Enabled = 0</strong> on their Shopify Stores row so <em>Sync All Items</em> does not push them again. Every item is recorded in Fateh Shopify Log.</div>
+  </div>
 </section>
 
 <!-- TROUBLESHOOTING -->
@@ -847,6 +864,8 @@ read_fulfillments, write_fulfillments</div>
   <div class="ts-item"><div class="ts-q">Items in Shopify orders are not found in ERPNext</div><div class="ts-a">The connector matches by <strong>SKU</strong> (Shopify variant SKU → ERPNext Item Code). Use <strong>Actions → Fetch Products &amp; Map by SKU</strong> to run the mapping job. Items without an ERPNext match must be created manually first.</div></div>
   <div class="ts-item"><div class="ts-q">Payment Entry fails with gateway not mapped error</div><div class="ts-a">Each Shopify payment gateway must have a row in the Payment Method Mapping table. The gateway name must match exactly — find the exact name in Fateh Shopify Log's request data (<code>payment_gateway_names</code> field). Common names: <code>Shopify Payments</code>, <code>Manual</code>, <code>Cash on Delivery (COD)</code>.</div></div>
   <div class="ts-item"><div class="ts-q">Inventory sync isn't pushing stock to Shopify</div><div class="ts-a">Check: (1) <strong>Enable Inventory Sync</strong> is on. (2) The item has an <code>Item Shopify Store</code> row with <code>shopify_inventory_item_id</code> populated. (3) The warehouse matches a mapped warehouse. (4) Background workers are running — check <code>bench doctor</code>. The scheduler runs every 10 minutes.</div></div>
+  <div class="ts-item"><div class="ts-q">I disabled an item but its product is still in Shopify</div><div class="ts-a">Item sync only pushes; it never removes. Disabling an item, unticking Enabled on its Shopify Stores row, or removing a filter just stops syncing. Use <strong>Item → Shopify → Remove from Shopify</strong>, or <strong>Sync → Remove Items from Shopify</strong> on the store (scope <em>Only items no longer eligible</em>) to archive or delete it.</div></div>
+  <div class="ts-item"><div class="ts-q">I re-enabled an item but its Shopify product is still archived</div><div class="ts-a">Item sync never changes a product's status, so an archived product stays archived. Restore it in Shopify admin (Products → filter Archived → set status to Active), then tick <strong>Enabled</strong> on the item's Shopify Stores row.</div></div>
   <div class="info-box success" style="margin-top:24px">
     <span class="info-icon">📬</span>
     <div class="ib-body"><strong>Still stuck?</strong> Open the failing Fateh Shopify Log record, copy the Traceback and request_data, and email <a href="mailto:siva@enfono.com" style="color:var(--accent)">siva@enfono.com</a> with your ERPNext and fateh_shopify_connector versions (<code>bench version</code>).</div>
