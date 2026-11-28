@@ -127,14 +127,15 @@ A row with `enabled = 0` always wins: the item is never selected automatically f
 |---------|---------|---------------------------|
 | **Item Filters** | Field Equals / In / Not In / Has Value on any Item field | Yes |
 | **Brands** | The item's Brand is one of the listed brands (empty = any brand) | Yes |
+| **Item Groups** (+ **Include Sub-groups**) | The item's Item Group is one of the listed groups, or one of their sub-groups when Include Sub-groups is ticked (it is by default; Item Group is a tree) | Yes |
 | **Only Items Defined for This Company** | The item has a row in Item → Item Defaults for the store's Company | Yes |
 | **Only Stock Items** | Maintain Stock is ticked | **No**, it only narrows. With no other setting it selects nothing, so it can never select every stock item by accident. |
 
-Example: Brand *Acme* + Only Stock Items + Only Items Defined for This Company = enabled Acme items that maintain stock and are defined for this store's company.
+Example: Item Group *Pipes* (with sub-groups) + Brand *Acme* + Only Stock Items + Only Items Defined for This Company = enabled Acme items in *Pipes* or its sub-groups that maintain stock and are defined for this store's company.
 
 One implementation (`item_selection.py`) serves Sync All Items, **Sync to Shopify** on an Item, the Item and Item Price save hooks, the "no longer eligible" removal scope and the preview, so they always agree.
 
-**Preview before you sync.** Shopify Store → Sync → **Preview Items to Sync** shows how many items *Sync All Items* would push, a sample, and the criteria in force. It changes nothing in Shopify. Check it first: item sync creates products that go live in the store, at roughly 1.5 seconds per item.
+**Preview before you sync.** Shopify Store → Sync → **Preview Items to Sync** shows how many items *Sync All Items* would push, how many are already in Shopify (they will be updated) and how many will be created, the criteria in force, and a table of items. Each row links to the **Item in ERPNext** and, when the item is already pushed, to its **product in the Shopify admin**; items already in Shopify are listed first. It changes nothing in Shopify. Check it first: item sync creates products that go live in the store, at roughly 1.5 seconds per item.
 
 ### Sync Triggers
 
@@ -173,7 +174,7 @@ Progress event payload:
 | `item_code` | Variant SKU |
 | Selling price (store's Price List) | Variant price |
 | Item image | Product image (if Enable Image Sync) |
-| Stock qty | Inventory level (if Enable Inventory Sync + warehouse mapping) |
+| Stock qty (stock items) | Inventory level at the mapped Shopify locations, **in the same sync as the item** when Enable Inventory Sync is on (needs the warehouse mapping) |
 | Item Field Map rows | product_type, vendor, tags, barcode, metafields, collections, etc. |
 | Maintain Stock (stock items) | Inventory item **Track quantity** switched on |
 
@@ -187,6 +188,8 @@ Progress event payload:
 - more than one variant has the SKU, or the lookup itself fails: the sync stops with an error in **Fateh Shopify Log**. It never guesses and never creates a possible duplicate.
 
 (Versions before this fix used the REST `Variant.find(sku=...)`, which Shopify ignores. It returned the store's first variant for any SKU, so an item with no stored product ID overwrote an unrelated product.)
+
+**Stock is pushed with the item.** When **Enable Inventory Sync** is on, every item sync (the Item button, *Sync All Items* and the save hooks) sends the item's stock right after the product is saved: available = actual minus reserved, per mapped warehouse. If pushing the stock fails, the product sync still counts and a separate `sync_item_inventory` Error entry appears in **Fateh Shopify Log**. With Enable Inventory Sync off the product stays at 0 available. **A product with stock above 0 can be bought**, and a new product is Active, so check the preview first. Later stock changes need the periodic Inventory Sync (the scheduler) or the Sync Inventory button.
 
 **New products go live.** Item sync creates products as **Active** and publishes them to every sales channel of the store. There is no draft option, so check **Preview Items to Sync** first and start with a few items.
 

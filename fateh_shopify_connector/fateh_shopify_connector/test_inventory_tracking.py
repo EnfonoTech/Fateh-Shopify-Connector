@@ -44,8 +44,9 @@ def make_product(inventory_item_id="111"):
 	return SimpleNamespace(id=999, variants=[variant])
 
 
-STORE_NO_INV = SimpleNamespace(enable_inventory_sync=0)
-STORE_INV = SimpleNamespace(enable_inventory_sync=1)
+STORE_NO_INV = SimpleNamespace(name="s.myshopify.com", enable_inventory_sync=0)
+STORE_INV = SimpleNamespace(name="s.myshopify.com", enable_inventory_sync=1)
+SERVICE_ITEM = SimpleNamespace(name="SVC-1", is_stock_item=0)
 STOCK = SimpleNamespace(is_stock_item=1)
 SERVICE = SimpleNamespace(is_stock_item=0)
 
@@ -112,6 +113,56 @@ class TestEnsureInventoryTracking(unittest.TestCase):
 				product._ensure_inventory_tracking(STOCK, STORE_NO_INV, make_product(), created=True)
 
 
+class TestPushItemInventory(unittest.TestCase):
+	"""With Inventory Sync on, item sync also sends the item's stock instead of leaving the product at 0."""
+
+	ITEM = SimpleNamespace(name="ITEM-1", is_stock_item=1)
+
+	def _push(self, item, store, **kwargs):
+		with (
+			patch.object(product, "sync_items_inventory", **kwargs) as push,
+			patch.object(product, "create_shopify_log") as log,
+			patch.object(product.frappe, "get_traceback", return_value="tb"),
+		):
+			return product._push_item_inventory(item, store), push, log
+
+	def test_stock_is_pushed_for_a_stock_item_when_inventory_sync_is_on(self):
+		result, push, log = self._push(self.ITEM, STORE_INV, return_value={"synced": 4, "errors": 0})
+		self.assertTrue(result)
+		push.assert_called_once_with("s.myshopify.com", ["ITEM-1"], source="item_sync")
+		log.assert_not_called()
+
+	def test_nothing_is_pushed_when_inventory_sync_is_off(self):
+		result, push, _ = self._push(self.ITEM, STORE_NO_INV, return_value={"synced": 1, "errors": 0})
+		self.assertFalse(result)
+		push.assert_not_called()
+
+	def test_non_stock_items_never_push_stock(self):
+		result, push, _ = self._push(SERVICE_ITEM, STORE_INV, return_value={"synced": 1, "errors": 0})
+		self.assertFalse(result)
+		push.assert_not_called()
+
+	def test_a_stock_failure_is_logged_and_does_not_raise(self):
+		result, _, log = self._push(self.ITEM, STORE_INV, side_effect=RuntimeError("shopify down"))
+		self.assertFalse(result)
+		self.assertEqual(log.call_args.kwargs["status"], "Error")
+		self.assertEqual(log.call_args.kwargs["method"], "sync_item_inventory")
+		self.assertIn("could not be pushed", log.call_args.kwargs["message"])
+
+	def test_reported_errors_are_logged_as_an_error_entry(self):
+		result, _, log = self._push(self.ITEM, STORE_INV, return_value={"synced": 0, "errors": 2})
+		self.assertFalse(result)
+		self.assertEqual(log.call_args.kwargs["status"], "Error")
+		self.assertIn("2 error(s)", log.call_args.kwargs["message"])
+
+	def test_zero_synced_without_errors_is_not_reported_as_pushed(self):
+		result, _, log = self._push(
+			self.ITEM, STORE_INV, return_value={"synced": 0, "skipped": 1, "errors": 0}
+		)
+		self.assertFalse(result)
+		log.assert_not_called()
+
+
 class TestSyncItemToStoreCallsIt(unittest.TestCase):
 	"""sync_item_to_store must report whether it created the product."""
 
@@ -159,21 +210,24 @@ class TestSyncItemToStoreCallsIt(unittest.TestCase):
 			patch.object(product, "_update_item_shopify_store_row"),
 			patch.object(product, "create_shopify_log"),
 			patch.object(product, "_ensure_inventory_tracking") as ensure,
+			patch.object(product, "_push_item_inventory") as push,
 		):
 			product.sync_item_to_store("ITEM-1", "s.myshopify.com", force=True)
-		return create, update, ensure, item, store, made
+		return create, update, ensure, push, item, store, made
 
 	def test_a_new_product_is_reported_as_created(self):
-		create, update, ensure, item, store, made = self._run(existing_product_id=None)
+		create, update, ensure, push, item, store, made = self._run(existing_product_id=None)
 		create.assert_called_once()
 		update.assert_not_called()
 		ensure.assert_called_once_with(item, store, made, created=True)
+		push.assert_called_once_with(item, store)
 
 	def test_an_existing_product_is_reported_as_not_created(self):
-		create, update, ensure, item, store, made = self._run(existing_product_id="777")
+		create, update, ensure, push, item, store, made = self._run(existing_product_id="777")
 		update.assert_called_once()
 		create.assert_not_called()
 		ensure.assert_called_once_with(item, store, made, created=False)
+		push.assert_called_once_with(item, store)
 
 
 if __name__ == "__main__":

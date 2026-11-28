@@ -37,6 +37,9 @@ class ShopifyStore(Document):
 		from fateh_shopify_connector.fateh_shopify_connector.doctype.shopify_store_item_filter.shopify_store_item_filter import (
 			ShopifyStoreItemFilter,
 		)
+		from fateh_shopify_connector.fateh_shopify_connector.doctype.shopify_store_item_group.shopify_store_item_group import (
+			ShopifyStoreItemGroup,
+		)
 		from fateh_shopify_connector.fateh_shopify_connector.doctype.shopify_store_payment_method_mapping.shopify_store_payment_method_mapping import (
 			ShopifyStorePaymentMethodMapping,
 		)
@@ -76,12 +79,14 @@ class ShopifyStore(Document):
 		enable_webhook_orders_create: DF.Check
 		enable_webhook_orders_paid: DF.Check
 		enabled: DF.Check
+		include_item_group_children: DF.Check
 		inventory_sync_frequency: DF.Int
 		inventory_sync_mode: DF.Data
 		item_brands: DF.Table[ShopifyStoreBrand]
 		item_field_map: DF.Table[ShopifyStoreItemField]
 		item_filters: DF.Table[ShopifyStoreItemFilter]
 		item_group: DF.Link | None
+		item_groups: DF.Table[ShopifyStoreItemGroup]
 		last_inventory_sync: DF.Datetime | None
 		last_order_sync: DF.Datetime | None
 		oauth_status: DF.Data | None

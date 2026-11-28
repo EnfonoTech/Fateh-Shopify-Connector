@@ -575,7 +575,7 @@ frappe.ui.form.on("Shopify Store", {
 				let notes = "";
 				if (d.only_stock_without_selector) {
 					notes += `<div class="alert alert-warning">${__(
-						"'Only Stock Items' is ticked but nothing selects items. Add a brand, an item filter or 'Only Items Defined for This Company'. 'Only Stock Items' alone selects nothing."
+						"'Only Stock Items' is ticked but nothing selects items. Add a brand, an item group, an item filter or 'Only Items Defined for This Company'. 'Only Stock Items' alone selects nothing."
 					)}</div>`;
 				} else if (!d.has_selector) {
 					notes += `<div class="alert alert-info">${__(
@@ -591,20 +591,42 @@ frappe.ui.form.on("Shopify Store", {
 				const criteria = d.criteria.length
 					? `<ul>${d.criteria.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>`
 					: `<p class="text-muted">${__("None")}</p>`;
-				const sample = d.sample.length
-					? `<p class="text-muted small">${d.sample.map(esc).join(", ")}${
-							d.count > d.sample.length ? ", ..." : ""
-					  }</p>`
+
+				const rows = d.items
+					.map((it) => {
+						const itemLink = `<a href="/app/item/${encodeURIComponent(it.item_code)}" target="_blank" rel="noopener">${esc(it.item_code)}</a>`;
+						const shopify = it.shopify_url
+							? `<a href="${esc(it.shopify_url)}" target="_blank" rel="noopener">${__("Open in Shopify")} &#8599;</a> <span class="text-muted small">${esc(it.shopify_product_id)}</span>`
+							: `<span class="text-muted">${__("Not in Shopify yet")}</span>`;
+						const action = it.shopify_url ? __("Update") : __("Create");
+						return `<tr><td>${itemLink}</td><td>${esc(it.item_name)}</td><td>${action}</td><td>${shopify}</td></tr>`;
+					})
+					.join("");
+
+				const table = d.items.length
+					? `<table class="table table-bordered table-sm" style="margin-top:8px;">
+							<thead><tr>
+								<th>${__("Item")}</th><th>${__("Name")}</th><th>${__("On sync")}</th><th>${__("Shopify product")}</th>
+							</tr></thead>
+							<tbody>${rows}</tbody>
+						</table>
+						<p class="text-muted small">${
+							d.count > d.shown
+								? __("Showing {0} of {1}. Items already in Shopify are listed first.", [d.shown, d.count])
+								: __("Showing all {0}. Items already in Shopify are listed first.", [d.count])
+						}</p>`
 					: "";
 
 				frappe.msgprint({
 					title: __("Items to Sync"),
 					indicator: d.count ? "blue" : "orange",
+					wide: true,
 					message: `
 						${notes}
-						<p><b>${__("{0} item(s) would be pushed", [d.count])}</b>
+						<p><b>${__("{0} item(s) would be pushed", [d.count])}</b>:
+						${__("{0} already in Shopify (will be updated), {1} will be created", [d.linked_count, d.new_count])}
 						<span class="text-muted">(${__("{0} with an enabled Shopify Stores row", [d.explicit_rows])})</span></p>
-						${sample}
+						${table}
 						<p class="text-muted" style="margin-bottom:4px;">${__("Automatic selection (all must match)")}</p>
 						${criteria}
 					`,

@@ -35,12 +35,17 @@ def tearDownModule():
 		frappe.local.flags = _saved_flags
 
 
-def make_store(filters=(), brands=(), company_items=0, stock_items=0, company="Co"):
+def make_store(
+	filters=(), brands=(), company_items=0, stock_items=0, company="Co", groups=(), include_children=1
+):
 	return frappe._dict(
 		name="s.myshopify.com",
+		shop_domain="s.myshopify.com",
 		company=company,
 		item_filters=[SimpleNamespace(**f) for f in filters],
 		item_brands=[SimpleNamespace(brand=b) for b in brands],
+		item_groups=[SimpleNamespace(item_group=g) for g in groups],
+		include_item_group_children=include_children,
 		only_company_items=company_items,
 		only_stock_items=stock_items,
 	)
@@ -189,33 +194,168 @@ class TestCollectEligible(unittest.TestCase):
 		collect.assert_called_once_with(store)
 
 
+class TestItemGroups(unittest.TestCase):
+	def test_an_item_group_is_a_selector(self):
+		self.assertTrue(sel.has_selection_criteria(make_store(groups=["Pipes"])))
+
+	def test_groups_without_children_are_used_as_listed(self):
+		with patch.object(sel.frappe, "get_all") as get_all:
+			self.assertEqual(sel.expand_item_groups(["B", "A", "A"], include_children=False), ["A", "B"])
+		get_all.assert_not_called()
+
+	def test_children_are_added_from_the_tree(self):
+		def get_all(doctype, filters=None, fields=None, pluck=None, **kwargs):
+			self.assertEqual(doctype, "Item Group")
+			if fields:  # the lft/rgt of the listed groups
+				return [SimpleNamespace(lft=2, rgt=9)]
+			self.assertEqual(filters, {"lft": [">=", 2], "rgt": ["<=", 9]})
+			return ["Pipes", "Pipes - Round", "Pipes - Square"]
+
+		with patch.object(sel.frappe, "get_all", side_effect=get_all):
+			result = sel.expand_item_groups(["Pipes"], include_children=True)
+		self.assertEqual(result, ["Pipes", "Pipes - Round", "Pipes - Square"])
+
+	def test_the_filter_uses_the_expanded_groups(self):
+		store = make_store(groups=["Pipes"], include_children=1)
+		with patch.object(sel, "expand_item_groups", return_value=["Pipes", "Pipes - Round"]) as expand:
+			filters = sel.build_selection_filters(store)
+		expand.assert_called_once_with(["Pipes"], 1)
+		self.assertIn(["Item", "item_group", "in", ["Pipes", "Pipes - Round"]], filters)
+
+	def test_without_sub_groups_only_the_listed_groups_are_asked_for(self):
+		store = make_store(groups=["Pipes"], include_children=0)
+		with patch.object(sel.frappe, "get_all") as get_all:
+			filters = sel.build_selection_filters(store)
+		get_all.assert_not_called()
+		self.assertIn(["Item", "item_group", "in", ["Pipes"]], filters)
+
+	def test_groups_combine_with_brands_and_stock(self):
+		store = make_store(groups=["Pipes"], include_children=0, brands=["Acme"], stock_items=1)
+		with patch.object(sel.frappe, "get_all"):
+			filters = sel.build_selection_filters(store)
+		self.assertIn(["Item", "item_group", "in", ["Pipes"]], filters)
+		self.assertIn(["Item", "brand", "in", ["Acme"]], filters)
+		self.assertIn(["Item", "is_stock_item", "=", 1], filters)
+
+	def test_describe_mentions_groups_and_sub_groups(self):
+		text = " | ".join(sel.describe_selection(make_store(groups=["Pipes", "Sheets"], include_children=1)))
+		self.assertIn("Item Group is one of: Pipes, Sheets (and their sub-groups)", text)
+		text = " | ".join(sel.describe_selection(make_store(groups=["Pipes"], include_children=0)))
+		self.assertIn("Item Group is one of: Pipes", text)
+		self.assertNotIn("sub-groups", text)
+
+
+class TestShopifyAdminUrl(unittest.TestCase):
+	def test_myshopify_domain_gets_the_admin_store_url(self):
+		self.assertEqual(
+			sel.shopify_admin_product_url("h1d3nf-zu.myshopify.com", "9449110339806"),
+			"https://admin.shopify.com/store/h1d3nf-zu/products/9449110339806",
+		)
+
+	def test_domain_is_case_and_space_insensitive(self):
+		self.assertEqual(
+			sel.shopify_admin_product_url("  H1D3NF-ZU.MyShopify.com ", "1"),
+			"https://admin.shopify.com/store/h1d3nf-zu/products/1",
+		)
+
+	def test_a_custom_domain_falls_back_to_its_own_admin(self):
+		self.assertEqual(
+			sel.shopify_admin_product_url("shop.example.com", "42"),
+			"https://shop.example.com/admin/products/42",
+		)
+
+	def test_no_product_id_means_no_link(self):
+		self.assertIsNone(sel.shopify_admin_product_url("s.myshopify.com", None))
+		self.assertIsNone(sel.shopify_admin_product_url("s.myshopify.com", ""))
+		self.assertIsNone(sel.shopify_admin_product_url("", "1"))
+
+	def test_odd_characters_are_not_passed_through(self):
+		url = sel.shopify_admin_product_url("a b/c.myshopify.com", "1/../2")
+		self.assertNotIn(" ", url)
+		self.assertNotIn("/../", url)
+
+
 class TestPreview(unittest.TestCase):
-	def test_preview_reports_count_sample_and_criteria(self):
-		store = make_store(brands=["Acme"], stock_items=1)
-		codes = [f"I{n:03d}" for n in range(25)]
+	def _preview(self, store, eligible, linked=None, names=None, explicit=0, **kwargs):
+		linked = linked or {}
+		names = names or {}
+
+		def get_all(doctype, filters=None, fields=None, pluck=None, **kw):
+			if doctype == "Item Shopify Store":
+				return [SimpleNamespace(parent=c, shopify_product_id=p) for c, p in linked.items()]
+			if doctype == "Item":
+				wanted = filters["name"][1]
+				return [SimpleNamespace(name=c, item_name=names.get(c, c + " name")) for c in wanted]
+			raise AssertionError(f"unexpected get_all({doctype})")
+
 		with (
 			patch.object(sel.frappe, "has_permission", return_value=True),
 			patch.object(sel.frappe, "get_doc", return_value=store),
-			patch.object(sel, "collect_eligible_items", return_value=list(reversed(codes))),
-			patch.object(sel.frappe, "db", MagicMock(count=MagicMock(return_value=3))),
+			patch.object(sel, "collect_eligible_items", return_value=list(eligible)),
+			patch.object(sel.frappe, "get_all", side_effect=get_all),
+			patch.object(sel.frappe, "db", MagicMock(count=MagicMock(return_value=explicit))),
 		):
-			result = sel.preview_eligible_items("s.myshopify.com")
-		self.assertEqual(result["count"], 25)
+			return sel.preview_eligible_items("s.myshopify.com", **kwargs)
+
+	def test_preview_reports_counts_items_and_criteria(self):
+		store = make_store(brands=["Acme"], stock_items=1)
+		result = self._preview(store, [f"I{n:03d}" for n in range(40)], explicit=3)
+		self.assertEqual(result["count"], 40)
 		self.assertEqual(result["explicit_rows"], 3)
-		self.assertEqual(result["sample"], codes[: sel.PREVIEW_SAMPLE_SIZE])
+		self.assertEqual(result["shown"], sel.PREVIEW_ROWS)
+		self.assertEqual(len(result["items"]), sel.PREVIEW_ROWS)
 		self.assertTrue(result["has_selector"])
 		self.assertFalse(result["only_stock_without_selector"])
 		self.assertIn("Brand is one of: Acme", result["criteria"])
 
+	def test_each_item_carries_its_name_and_a_shopify_link_when_pushed(self):
+		store = make_store(brands=["Acme"])
+		result = self._preview(
+			store,
+			["A", "B"],
+			linked={"B": "9449110339806"},
+			names={"A": "Alpha", "B": "Bravo"},
+		)
+		by_code = {i["item_code"]: i for i in result["items"]}
+		self.assertEqual(by_code["A"]["item_name"], "Alpha")
+		self.assertIsNone(by_code["A"]["shopify_url"])
+		self.assertIsNone(by_code["A"]["shopify_product_id"])
+		self.assertEqual(by_code["B"]["shopify_product_id"], "9449110339806")
+		self.assertEqual(
+			by_code["B"]["shopify_url"], "https://admin.shopify.com/store/s/products/9449110339806"
+		)
+
+	def test_items_already_in_shopify_are_listed_first(self):
+		store = make_store(brands=["Acme"])
+		result = self._preview(store, ["A", "B", "C", "D"], linked={"C": "3", "D": "4"})
+		self.assertEqual([i["item_code"] for i in result["items"]], ["C", "D", "A", "B"])
+
+	def test_linked_and_new_counts_cover_all_eligible_items_not_just_the_page(self):
+		store = make_store(brands=["Acme"])
+		eligible = [f"I{n:03d}" for n in range(60)]
+		linked = {c: str(i) for i, c in enumerate(eligible[:30])}
+		linked["NOT-ELIGIBLE"] = "999"  # linked but not selected: must not be counted
+		result = self._preview(store, eligible, linked=linked, limit=10)
+		self.assertEqual(result["count"], 60)
+		self.assertEqual(result["linked_count"], 30)
+		self.assertEqual(result["new_count"], 30)
+		self.assertEqual(result["shown"], 10)
+
+	def test_the_page_size_is_bounded(self):
+		store = make_store(brands=["Acme"])
+		eligible = [f"I{n:03d}" for n in range(300)]
+		self.assertEqual(self._preview(store, eligible, limit=5000)["shown"], 200)
+		self.assertEqual(self._preview(store, eligible, limit=0)["shown"], sel.PREVIEW_ROWS)
+		self.assertEqual(self._preview(store, eligible, limit=-4)["shown"], 1)
+
+	def test_nothing_eligible_lists_nothing_and_asks_for_no_names(self):
+		store = make_store(brands=["Acme"])
+		result = self._preview(store, [])
+		self.assertEqual((result["count"], result["items"], result["shown"]), (0, [], 0))
+
 	def test_preview_warns_when_only_stock_is_ticked_without_a_selector(self):
 		store = make_store(stock_items=1)
-		with (
-			patch.object(sel.frappe, "has_permission", return_value=True),
-			patch.object(sel.frappe, "get_doc", return_value=store),
-			patch.object(sel, "collect_eligible_items", return_value=[]),
-			patch.object(sel.frappe, "db", MagicMock(count=MagicMock(return_value=0))),
-		):
-			result = sel.preview_eligible_items("s.myshopify.com")
+		result = self._preview(store, [])
 		self.assertTrue(result["only_stock_without_selector"])
 		self.assertFalse(result["has_selector"])
 		self.assertEqual(result["count"], 0)

@@ -13,6 +13,7 @@ from frappe import _
 from frappe.utils import cstr, now_datetime
 
 from fateh_shopify_connector.fateh_shopify_connector.connection import DEFAULT_API_VERSION
+from fateh_shopify_connector.fateh_shopify_connector.inventory import sync_items_inventory
 from fateh_shopify_connector.fateh_shopify_connector.inventory_graphql import execute_graphql
 from fateh_shopify_connector.fateh_shopify_connector.item_selection import (
 	collect_eligible_items,
@@ -334,6 +335,9 @@ def sync_item_to_store(item_code: str, store_name: str, force: bool = False):
 			# Stock items must be tracked in Shopify, or Shopify sells them as always in stock
 			_ensure_inventory_tracking(item, store, product, created=created)
 
+			# With Inventory Sync on, send the item's stock now instead of leaving the product at 0
+			_push_item_inventory(item, store)
+
 			create_shopify_log(
 				status="Success",
 				method="sync_item_to_store",
@@ -467,6 +471,51 @@ def _ensure_inventory_tracking(item, store, product, created: bool) -> bool:
 			"with Remove from Shopify."
 		)
 	return True
+
+
+def _push_item_inventory(item, store) -> bool:
+	"""
+	Push the item's stock to Shopify right after its product is saved, when the store runs Inventory Sync.
+
+	Item sync alone only creates the product, tracked at 0 available. With Enable Inventory Sync on, the
+	item's stock (actual minus reserved, per mapped warehouse) goes to the mapped Shopify locations in the
+	same sync, so a product is not left at 0. Stock items only. A stock failure is logged as its own Error
+	entry and does not undo the product sync.
+
+	Returns True when stock was pushed.
+	"""
+	if not item.is_stock_item or not store.enable_inventory_sync:
+		return False
+
+	try:
+		stats = sync_items_inventory(store.name, [item.name], source="item_sync")
+	except Exception:
+		create_shopify_log(
+			status="Error",
+			method="sync_item_inventory",
+			shopify_store=store.name,
+			exception=frappe.get_traceback(),
+			message=f"Item {item.name} was synced to Shopify but its stock could not be pushed",
+			reference_doctype="Item",
+			reference_name=item.name,
+		)
+		return False
+
+	if stats.get("errors"):
+		create_shopify_log(
+			status="Error",
+			method="sync_item_inventory",
+			shopify_store=store.name,
+			message=(
+				f"Item {item.name} was synced to Shopify but pushing its stock failed "
+				f"({stats['errors']} error(s)); see the inventory log entries just before this one"
+			),
+			reference_doctype="Item",
+			reference_name=item.name,
+		)
+		return False
+
+	return bool(stats.get("synced"))
 
 
 def _init_shopify_api_versions():

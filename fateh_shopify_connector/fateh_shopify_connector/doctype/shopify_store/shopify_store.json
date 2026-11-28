@@ -66,6 +66,8 @@
   "item_filters",
   "section_break_item_selection",
   "item_brands",
+  "item_groups",
+  "include_item_group_children",
   "column_break_item_selection",
   "only_company_items",
   "only_stock_items",
@@ -469,6 +471,20 @@
    "options": "Shopify Store Brand"
   },
   {
+   "description": "Only items in one of these Item Groups. Leave empty to allow any group.",
+   "fieldname": "item_groups",
+   "fieldtype": "Table",
+   "label": "Item Groups",
+   "options": "Shopify Store Item Group"
+  },
+  {
+   "default": "1",
+   "description": "Also select items in the sub-groups of each group listed above.",
+   "fieldname": "include_item_group_children",
+   "fieldtype": "Check",
+   "label": "Include Sub-groups"
+  },
+  {
    "fieldname": "column_break_item_selection",
    "fieldtype": "Column Break"
   },
@@ -582,7 +598,7 @@
    "link_fieldname": "shopify_store"
   }
  ],
- "modified": "2026-11-28 18:30:00.000000",
+ "modified": "2026-11-28 20:00:00.000000",
  "modified_by": "Administrator",
  "module": "Fateh Shopify Connector",
  "name": "Shopify Store",

@@ -19,17 +19,21 @@ Automatic selection combines these with AND. Disabled items are never selected:
 
 * the store's Item Filters rows (Field Equals / In / Not In / Has Value)
 * Brands: the item's brand is one of the listed brands (when any are listed)
+* Item Groups: the item's group is one of the listed groups, or one of their sub-groups when
+  "Include Sub-groups" is ticked (when any are listed)
 * Only Items Defined for This Company: the item has an Item Default row for the store's company
 * Only Stock Items: Maintain Stock is ticked
 
-Brands, Item Filters and the company option are *selectors*. "Only Stock Items" only narrows: with no
-selector the automatic selection is empty, so ticking it alone does not select every stock item.
+Brands, Item Groups, Item Filters and the company option are *selectors*. "Only Stock Items" only narrows:
+with no selector the automatic selection is empty, so ticking it alone does not select every stock item.
 """
 
-import frappe
-from frappe.utils import cstr
+from urllib.parse import quote
 
-PREVIEW_SAMPLE_SIZE = 10
+import frappe
+from frappe.utils import cint, cstr
+
+PREVIEW_ROWS = 25
 
 
 def _csv(value: str | None) -> list[str]:
@@ -37,8 +41,31 @@ def _csv(value: str | None) -> list[str]:
 
 
 def has_selection_criteria(store) -> bool:
-	"""True when the store has at least one selector (filters, brands or the company option)."""
-	return bool(store.get("item_filters") or store.get("item_brands") or store.get("only_company_items"))
+	"""True when the store has at least one selector (filters, brands, item groups or the company option)."""
+	return bool(
+		store.get("item_filters")
+		or store.get("item_brands")
+		or store.get("item_groups")
+		or store.get("only_company_items")
+	)
+
+
+def expand_item_groups(groups: list[str], include_children: bool) -> list[str]:
+	"""The listed Item Groups plus, when asked, every sub-group below them (Item Group is a tree)."""
+	groups = [g for g in groups if g]
+	if not groups or not include_children:
+		return sorted(set(groups))
+
+	expanded = set(groups)
+	for node in frappe.get_all("Item Group", filters={"name": ["in", groups]}, fields=["lft", "rgt"]):
+		expanded.update(
+			frappe.get_all(
+				"Item Group",
+				filters={"lft": [">=", node.lft], "rgt": ["<=", node.rgt]},
+				pluck="name",
+			)
+		)
+	return sorted(expanded)
 
 
 def describe_selection(store) -> list[str]:
@@ -61,6 +88,10 @@ def describe_selection(store) -> list[str]:
 	brands = [r.brand for r in store.get("item_brands") or [] if r.brand]
 	if brands:
 		lines.append("Brand is one of: " + ", ".join(brands))
+	groups = [r.item_group for r in store.get("item_groups") or [] if r.item_group]
+	if groups:
+		suffix = " (and their sub-groups)" if store.get("include_item_group_children") else ""
+		lines.append("Item Group is one of: " + ", ".join(groups) + suffix)
 	if store.get("only_company_items"):
 		lines.append(f"Has an Item Default for company {store.company}")
 	if store.get("only_stock_items"):
@@ -101,6 +132,16 @@ def build_selection_filters(store, item_code: str | None = None) -> list | None:
 	brands = [r.brand for r in store.get("item_brands") or [] if r.brand]
 	if brands:
 		filters.append(["Item", "brand", "in", brands])
+	groups = [r.item_group for r in store.get("item_groups") or [] if r.item_group]
+	if groups:
+		filters.append(
+			[
+				"Item",
+				"item_group",
+				"in",
+				expand_item_groups(groups, cint(store.get("include_item_group_children"))),
+			]
+		)
 	if store.get("only_stock_items"):
 		filters.append(["Item", "is_stock_item", "=", 1])
 	if store.get("only_company_items"):
@@ -149,21 +190,73 @@ def collect_eligible_items(store) -> list[str]:
 	return list(explicit_items | (set(get_selected_items(store)) - explicitly_disabled))
 
 
+def shopify_admin_product_url(shop_domain: str | None, product_id: str | None) -> str | None:
+	"""Link to a product in the Shopify admin, or ``None`` when there is no product ID."""
+	product_id = cstr(product_id).strip()
+	domain = cstr(shop_domain).strip().lower()
+	if not product_id or not domain:
+		return None
+
+	suffix = ".myshopify.com"
+	if domain.endswith(suffix):
+		handle = quote(domain[: -len(suffix)], safe="-")
+		return f"https://admin.shopify.com/store/{handle}/products/{quote(product_id, safe='')}"
+	return f"https://{quote(domain, safe='.-:')}/admin/products/{quote(product_id, safe='')}"
+
+
+def _linked_products(store_name: str) -> dict[str, str]:
+	"""``{item_code: shopify_product_id}`` for every item of the store that already points at a product."""
+	rows = frappe.get_all(
+		"Item Shopify Store",
+		filters={"shopify_store": store_name, "shopify_product_id": ["!=", ""]},
+		fields=["parent", "shopify_product_id"],
+	)
+	return {r.parent: r.shopify_product_id for r in rows}
+
+
 @frappe.whitelist()
-def preview_eligible_items(store_name: str) -> dict:
+def preview_eligible_items(store_name: str, limit: int = PREVIEW_ROWS) -> dict:
 	"""
-	What Sync All Items would push for this store, without pushing anything:
-	the count, a few item codes and the selection criteria in force.
+	What Sync All Items would push for this store, without pushing anything: the counts, the selection
+	criteria in force and a list of items. Each listed item has its ERPNext item code and name and, when it
+	is already pushed, a link to its product in the Shopify admin. Items already in Shopify are listed first
+	(they will be updated); the rest will be created.
 	"""
 	frappe.has_permission("Shopify Store", "read", store_name, throw=True)
 	store = frappe.get_doc("Shopify Store", store_name)
+	limit = max(1, min(cint(limit) or PREVIEW_ROWS, 200))
 
-	eligible = sorted(collect_eligible_items(store))
+	eligible = collect_eligible_items(store)
+	linked = _linked_products(store.name)
+	linked_count = sum(1 for code in eligible if code in linked)
 	explicit_count = frappe.db.count("Item Shopify Store", {"shopify_store": store.name, "enabled": 1})
+
+	# already-in-Shopify items first, then by item code
+	shown = sorted(eligible, key=lambda code: (code not in linked, code))[:limit]
+	names = {}
+	if shown:
+		names = {
+			r.name: r.item_name
+			for r in frappe.get_all("Item", filters={"name": ["in", shown]}, fields=["name", "item_name"])
+		}
+
+	items = [
+		{
+			"item_code": code,
+			"item_name": names.get(code) or "",
+			"shopify_product_id": linked.get(code),
+			"shopify_url": shopify_admin_product_url(store.shop_domain, linked.get(code)),
+		}
+		for code in shown
+	]
+
 	return {
 		"count": len(eligible),
+		"linked_count": linked_count,
+		"new_count": len(eligible) - linked_count,
 		"explicit_rows": explicit_count,
-		"sample": eligible[:PREVIEW_SAMPLE_SIZE],
+		"items": items,
+		"shown": len(items),
 		"criteria": describe_selection(store),
 		"has_selector": has_selection_criteria(store),
 		"only_stock_without_selector": bool(store.get("only_stock_items"))
