@@ -291,6 +291,7 @@ def sync_item_to_store(item_code: str, store_name: str, force: bool = False):
 						item_code,
 					)
 
+			created = False
 			if shopify_product_id:
 				logger.info(
 					"Updating existing product %s, item %s, store %s",
@@ -308,6 +309,7 @@ def sync_item_to_store(item_code: str, store_name: str, force: bool = False):
 			else:
 				logger.info("Creating new product for item %s, store %s", item_code, store_name)
 				product = _create_shopify_product(product_data, variant_data, metafields_data)
+				created = True
 
 			# Sync collections if mapping configured
 			if collections_field:
@@ -326,6 +328,9 @@ def sync_item_to_store(item_code: str, store_name: str, force: bool = False):
 
 			# Update Item Shopify Store row
 			_update_item_shopify_store_row(item, store, product, current_hash, image_hash)
+
+			# Stock items must be tracked in Shopify, or Shopify sells them as always in stock
+			_ensure_inventory_tracking(item, store, product, created=created)
 
 			create_shopify_log(
 				status="Success",
@@ -370,6 +375,53 @@ def _find_shopify_product_by_sku(sku: str) -> tuple[str, str] | None:
 	except Exception:
 		logger.warning("SKU lookup failed for %s", sku, exc_info=True)
 	return None
+
+
+def _ensure_inventory_tracking(item, store, product, created: bool) -> bool:
+	"""
+	Make sure a stock item's Shopify inventory item is tracked. Must run inside ``Session.temp()``.
+
+	Setting ``inventory_management`` on the variant does not take effect here: products this connector
+	created came out with tracking off, which Shopify treats as always in stock, so they could be bought
+	with no stock behind them. Tracking is a flag on the inventory item, so set that. A newly tracked item
+	has 0 available (sold out) until Inventory Sync pushes stock.
+
+	* Created products: always, for stock items.
+	* Existing products: only when the store runs Inventory Sync. Switching tracking on for a product the
+	  merchant manages by hand would change whether customers can buy it.
+	* Non-stock items are never tracked.
+
+	Returns True when tracking was switched on.
+	"""
+	if not item.is_stock_item:
+		return False
+	if not created and not store.enable_inventory_sync:
+		return False
+
+	from shopify.resources import InventoryItem
+
+	variants = getattr(product, "variants", None) or []
+	inventory_item_id = getattr(variants[0], "inventory_item_id", None) if variants else None
+	if not inventory_item_id:
+		raise ValueError(
+			f"Shopify product {product.id} has no inventory item, so stock tracking could not be enabled. "
+			"The product is live without tracking: switch on 'Track quantity' in Shopify or archive it "
+			"with Remove from Shopify."
+		)
+
+	inventory_item = _shopify_call_with_retry(InventoryItem.find, inventory_item_id)
+	if getattr(inventory_item, "tracked", False):
+		return False
+
+	inventory_item.tracked = True
+	if not _shopify_call_with_retry(inventory_item.save):
+		errors = "; ".join(inventory_item.errors.full_messages()) or "unknown error"
+		raise ValueError(
+			f"Shopify rejected enabling stock tracking for product {product.id}: {errors}. "
+			"The product is live without tracking: switch on 'Track quantity' in Shopify or archive it "
+			"with Remove from Shopify."
+		)
+	return True
 
 
 def _init_shopify_api_versions():

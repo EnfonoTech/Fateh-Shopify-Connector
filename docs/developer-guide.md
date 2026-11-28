@@ -175,6 +175,13 @@ Progress event payload:
 | Item image | Product image (if Enable Image Sync) |
 | Stock qty | Inventory level (if Enable Inventory Sync + warehouse mapping) |
 | Item Field Map rows | product_type, vendor, tags, barcode, metafields, collections, etc. |
+| Maintain Stock (stock items) | Inventory item **Track quantity** switched on |
+
+**Price.** Set the store's **Price List**. With no Price List the price falls back to the Item's *Standard Rate*, which is 0 for many items, so the product would be created at 0.00.
+
+**Stock tracking.** Stock items are created with Track quantity on, so a new product has 0 available and shows as sold out until Inventory Sync pushes stock. Without tracking Shopify treats a product as always in stock and sells it. (Shopify ignores `inventory_management` on the variant, so the connector sets `tracked` on the inventory item.) For an *existing* Shopify product, tracking is only switched on when the store has **Enable Inventory Sync** on; otherwise a product you manage by hand is left as it is. Non-stock items are never tracked.
+
+**New products go live.** Item sync creates products as **Active** and publishes them to every sales channel of the store. There is no draft option, so check **Preview Items to Sync** first and start with a few items.
 
 ### Mapping Item Group to Shopify
 
