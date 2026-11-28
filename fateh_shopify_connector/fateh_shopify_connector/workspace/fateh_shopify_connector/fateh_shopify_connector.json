@@ -1,6 +1,6 @@
 {
  "charts": [],
- "content": "[{\"id\":\"shortcut_section\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\"><b>Quick Access</b></span>\",\"col\":12}},{\"id\":\"shopify_stores_shortcut\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Shopify Stores\",\"col\":4}},{\"id\":\"sync_logs_shortcut\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Sync Logs\",\"col\":4}},{\"id\":\"error_logs_shortcut\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Error Logs\",\"col\":4}},{\"id\":\"spacer_1\",\"type\":\"spacer\",\"data\":{\"col\":12}},{\"id\":\"settings_card\",\"type\":\"card\",\"data\":{\"card_name\":\"Settings\",\"col\":4}},{\"id\":\"logs_card\",\"type\":\"card\",\"data\":{\"card_name\":\"Sync Logs\",\"col\":4}},{\"id\":\"related_card\",\"type\":\"card\",\"data\":{\"card_name\":\"Related Data\",\"col\":4}}]",
+ "content": "[{\"id\":\"shortcut_section\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\"><b>Quick Access</b></span>\",\"col\":12}},{\"id\":\"shopify_stores_shortcut\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Shopify Stores\",\"col\":3}},{\"id\":\"sync_logs_shortcut\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Sync Logs\",\"col\":3}},{\"id\":\"error_logs_shortcut\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Error Logs\",\"col\":3}},{\"id\":\"user_guide_shortcut\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"User Guide\",\"col\":3}},{\"id\":\"spacer_1\",\"type\":\"spacer\",\"data\":{\"col\":12}},{\"id\":\"settings_card\",\"type\":\"card\",\"data\":{\"card_name\":\"Settings\",\"col\":4}},{\"id\":\"logs_card\",\"type\":\"card\",\"data\":{\"card_name\":\"Sync Logs\",\"col\":4}},{\"id\":\"related_card\",\"type\":\"card\",\"data\":{\"card_name\":\"Related Data\",\"col\":4}}]",
  "creation": "2025-12-10 12:00:00.000000",
  "custom_blocks": [],
  "docstatus": 0,
@@ -85,7 +85,7 @@
    "type": "Link"
   }
  ],
- "modified": "2025-12-11 00:15:00.000000",
+ "modified": "2026-11-28 17:30:00.000000",
  "modified_by": "Administrator",
  "module": "Fateh Shopify Connector",
  "name": "Fateh Shopify Connector",
@@ -119,6 +119,12 @@
    "link_to": "Fateh Shopify Log",
    "stats_filter": "{\"status\":\"Error\"}",
    "type": "DocType"
+  },
+  {
+   "color": "Orange",
+   "label": "User Guide",
+   "type": "URL",
+   "url": "https://fateh-shopify-connector-docs.vercel.app"
   }
  ],
  "title": "Fateh Shopify Connector"
